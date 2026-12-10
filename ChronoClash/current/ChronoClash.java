@@ -1,4 +1,4 @@
-package ChronoClash.current;
+package ChronoClash.current.test;
 
 import javax.sound.sampled.*;
 import javax.swing.*;
@@ -30,14 +30,14 @@ public class ChronoClash extends JFrame {
         StringList() { super(); }
         static StringList fromSplit(String str, String regex) {
             StringList list = new StringList();
-            if (str != null) {
+            if (str != null && !str.isEmpty()) {
                 Collections.addAll(list, str.split(regex));
             }
             return list;
         }
         static StringList fromSplitLimit(String str, String regex, int limit) {
             StringList list = new StringList();
-            if (str != null) {
+            if (str != null && !str.isEmpty()) {
                 Collections.addAll(list, str.split(regex, limit));
             }
             return list;
@@ -134,7 +134,7 @@ public class ChronoClash extends JFrame {
             return c;
         }
 
-        String buildHoverHtml() {
+        String buildHoverHtml(String extraNote) {
             StringBuilder sb = new StringBuilder("<html><div style='width:240px; padding:4px; font-family:SansSerif;'>");
             sb.append("<b style='font-size:13px; color:#F1C40F;'>").append(name).append("</b> ");
             sb.append("<span style='color:#5DADE2;'>(").append(cost).append(" Mana)</span><br>");
@@ -149,6 +149,9 @@ public class ChronoClash extends JFrame {
                 } else {
                     sb.append("<span style='color:#A9DFBF;'>SPELL EFFECT: Restores ").append(health).append(" HP to your hero (up to ").append(MAX_HP).append(").</span>");
                 }
+            }
+            if (extraNote != null && !extraNote.isEmpty()) {
+                sb.append("<br><br><b style='color:#F39C12;'>").append(extraNote).append("</b>");
             }
             sb.append("</div></html>");
             return sb.toString();
@@ -228,12 +231,12 @@ public class ChronoClash extends JFrame {
             Path path = Paths.get(DECK_FILE);
             if (!Files.exists(path)) return null;
             StringList lines = new StringList();
-            lines.addAll(Files.readAllLines(path));
-            CardList catalog = getCardCatalog();
-            CardList loaded = new CardList();
-            for (String line : lines) {
-                for (Card c : catalog) {
-                    if (c.name.equals(line.trim())) {
+lines.addAll(Files.readAllLines(path));
+CardList catalog = getCardCatalog();
+CardList loaded = new CardList();
+for (String line : lines) {
+for (Card c : catalog) {
+if (c.name.equals(line.trim())) {
 loaded.add(c.copy());
 break;
 }
@@ -290,14 +293,12 @@ int w = getWidth();
 int h = getHeight();
 int cx = w / 2;
 int cy = h / 2;
-// Subtle dark art frame background
 Color bg1 = card.type == CardType.CREATURE ? new Color(25, 38, 52) : new Color(58, 24, 78);
 Color bg2 = card.cost >= 7 ? new Color(90, 60, 20) : new Color(15, 22, 30);
 g2.setPaint(new GradientPaint(0, 0, bg1, w, h, bg2));
 g2.fillRoundRect(8, 2, w - 16, h - 4, 10, 10);
 g2.setColor(card.cost >= 7 ? new Color(241, 196, 15, 160) : new Color(255, 255, 255, 55));
 g2.drawRoundRect(8, 2, w - 16, h - 4, 10, 10);
-// Endgame cosmic aura for 7+ cost cards
 if (card.cost >= 7) {
 g2.setColor(new Color(241, 196, 15, 45));
 g2.fillOval(cx - 26, cy - 22, 52, 44);
@@ -306,7 +307,6 @@ g2.drawOval(cx - 22, cy - 18, 44, 36);
 }
 if (card.type == CardType.SPELL) {
 if (card.attack > 0) {
-// Offensive Spell: Arcane Starburst / Meteor
 g2.setColor(new Color(231, 76, 60, 180));
 g2.fillOval(cx - 14, cy - 14, 28, 28);
 g2.setColor(new Color(241, 196, 15));
@@ -315,7 +315,6 @@ g2.setStroke(new BasicStroke(2f));
 g2.drawLine(cx - 22, cy - 16, cx + 22, cy + 16);
 g2.drawLine(cx + 22, cy - 16, cx - 22, cy + 16);
 } else {
-// Healing Spell: Radiant Cross & Halo
 g2.setColor(new Color(46, 204, 113, 70));
 g2.fillOval(cx - 18, cy - 18, 36, 36);
 g2.setColor(new Color(88, 214, 141));
@@ -323,10 +322,8 @@ g2.fillRoundRect(cx - 4, cy - 15, 8, 30, 3, 3);
 g2.fillRoundRect(cx - 15, cy - 4, 30, 8, 3, 3);
 }
 } else {
-// Creature Artwork based on Keyword Ability
 switch (card.ability) {
 case TAUNT: {
-// Heavy Tower Shield
 Path2D shield = new Path2D.Double();
 shield.moveTo(cx - 15, cy - 16);
 shield.lineTo(cx + 15, cy - 16);
@@ -343,7 +340,6 @@ g2.drawLine(cx, cy - 12, cx, cy + 12);
 break;
 }
 case RUSH: {
-// Twin Lightning Bolts / Speed Blades
 Polygon bolt = new Polygon();
 bolt.addPoint(cx + 4, cy - 18);
 bolt.addPoint(cx - 12, cy + 2);
@@ -358,7 +354,6 @@ g2.draw(bolt);
 break;
 }
 case LIFESTEAL: {
-// Crimson Heart / Blood Orb
 g2.setColor(new Color(231, 76, 60));
 g2.fillOval(cx - 14, cy - 12, 15, 15);
 g2.fillOval(cx - 1, cy - 12, 15, 15);
@@ -372,7 +367,6 @@ g2.fillOval(cx - 9, cy - 9, 4, 4);
 break;
 }
 case POISON: {
-// Toxic Venom Drops & Fang
 g2.setColor(new Color(46, 204, 113));
 g2.fillOval(cx - 12, cy - 6, 24, 22);
 Polygon tip = new Polygon();
@@ -386,17 +380,11 @@ g2.fillOval(cx + 2, cy + 4, 3, 3);
 break;
 }
 default: {
-// Crossed Steel Blades
 g2.setStroke(new BasicStroke(3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
 g2.setColor(new Color(189, 195, 199));
 g2.drawLine(cx - 16, cy - 14, cx + 16, cy + 14);
 g2.drawLine(cx + 16, cy - 14, cx - 16, cy + 14);
-try {
-    g2.setColor(GOLD);
-} catch (Exception e) {
-    // TODO Auto-generated catch block
-    e.printStackTrace();
-}
+g2.setColor(GOLD);
 g2.fillOval(cx - 5, cy - 5, 10, 10);
 break;
 }
@@ -453,7 +441,7 @@ return false;
 static class GameEngine {
 Player p1, p2;
 int activeIdx = 0;
-String lastLog = "Match started! Hover over any card to inspect its stats & keywords.";
+String lastLog = "Match started! Click a green card to play or attack.";
 String lastEvent = "START";
 GameEngine(String name1, CardList deck1, String name2, CardList deck2) {
 p1 = new Player(name1, deck1);
@@ -472,7 +460,7 @@ synchronized boolean executeCommand(int playerIdx, String cmd) {
 if (playerIdx != activeIdx || isGameOver()) return false;
 Player me = active();
 Player opp = opponent();
-StringList parts = StringList.fromSplit(cmd.trim(), "\s+");
+StringList parts = StringList.fromSplit(cmd.trim(), " ");
 try {
 switch (parts.get(0)) {
 case "play": {
@@ -623,17 +611,15 @@ private Difficulty comDifficulty = Difficulty.NORMAL;
 private GameEngine engine;
 private int selectedAttackerIdx = -1;
 private boolean gameOverShown = false;
-// Saved Match Setup for Rematches & Persistence
+private boolean isProcessingInput = false;
 private String savedP1Name = "Player 1";
 private String savedP2Name = "Player 2";
 private CardList savedP1Deck;
 private CardList savedP2Deck;
-// Network I/O
 private ServerSocket serverSocket;
 private Socket clientSocket;
 private PrintWriter netOut;
 private BufferedReader netIn;
-// UI Panels
 private JLabel statusBanner = new JLabel("Welcome to ChronoClash!", SwingConstants.CENTER);
 private JPanel oppStatsPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 20, 5));
 private JPanel oppBoardPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 15, 8));
@@ -643,15 +629,13 @@ private JPanel myStatsPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 20, 5
 private JButton endTurnBtn = new JButton("END TURN");
 private JButton attackHeroBtn = new JButton("ATTACK ENEMY HERO");
 private JButton quitMatchBtn = new JButton("QUIT MATCH");
-// Theme Colors
 private final Color BG_DARK = new Color(24, 28, 38);
 private final Color BOARD_BG = new Color(34, 40, 54);
 private final Color CARD_CREATURE = new Color(46, 66, 86);
 private final Color CARD_SPELL = new Color(96, 46, 118);
 private final static Color GOLD = new Color(241, 196, 15);
 public ChronoClash() {
-// Configure fast, dark-themed hover tooltips
-ToolTipManager.sharedInstance().setInitialDelay(150);
+ToolTipManager.sharedInstance().setInitialDelay(250);
 ToolTipManager.sharedInstance().setDismissDelay(15000);
 UIManager.put("ToolTip.background", new Color(18, 22, 32));
 UIManager.put("ToolTip.foreground", Color.WHITE);
@@ -690,11 +674,11 @@ BorderFactory.createLineBorder(Color.GRAY), "OPPONENT'S BATTLEFIELD (Hover any c
 TitledBorder.LEFT, TitledBorder.TOP, new Font("SansSerif", Font.BOLD, 11), Color.LIGHT_GRAY));
 myBoardPanel.setBackground(BOARD_BG);
 myBoardPanel.setBorder(BorderFactory.createTitledBorder(
-BorderFactory.createLineBorder(Color.GRAY), "YOUR BATTLEFIELD",
+BorderFactory.createLineBorder(Color.GRAY), "YOUR BATTLEFIELD (Click READY creature, then click target)",
 TitledBorder.LEFT, TitledBorder.TOP, new Font("SansSerif", Font.BOLD, 11), Color.LIGHT_GRAY));
 myHandPanel.setBackground(new Color(28, 34, 46));
 myHandPanel.setBorder(BorderFactory.createTitledBorder(
-BorderFactory.createLineBorder(GOLD), "YOUR HAND (Click to Play | Hover to Inspect)",
+BorderFactory.createLineBorder(GOLD), "YOUR HAND (Click green cards to play | Hover to inspect)",
 TitledBorder.LEFT, TitledBorder.TOP, new Font("SansSerif", Font.BOLD, 11), GOLD));
 boardsGrid.add(oppBoardPanel);
 boardsGrid.add(myBoardPanel);
@@ -714,9 +698,10 @@ attackHeroBtn.setFont(new Font("SansSerif", Font.BOLD, 13));
 attackHeroBtn.setFocusPainted(false);
 attackHeroBtn.setVisible(false);
 attackHeroBtn.addActionListener(e -> {
-if (selectedAttackerIdx != -1) {
-sendAction("attack " + selectedAttackerIdx + " -1");
+if (!isProcessingInput && selectedAttackerIdx != -1) {
+int attacker = selectedAttackerIdx;
 selectedAttackerIdx = -1;
+sendAction("attack " + attacker + " -1");
 }
 });
 endTurnBtn.setBackground(new Color(39, 174, 96));
@@ -724,8 +709,10 @@ endTurnBtn.setForeground(Color.WHITE);
 endTurnBtn.setFont(new Font("SansSerif", Font.BOLD, 14));
 endTurnBtn.setFocusPainted(false);
 endTurnBtn.addActionListener(e -> {
+if (!isProcessingInput) {
 selectedAttackerIdx = -1;
 sendAction("end");
+}
 });
 quitMatchBtn.setBackground(new Color(100, 105, 115));
 quitMatchBtn.setForeground(Color.WHITE);
@@ -794,6 +781,7 @@ private void showMainMenu() {
 closeNetwork();
 gameOverShown = false;
 selectedAttackerIdx = -1;
+isProcessingInput = false;
 StringList menuOpts = new StringList();
 Collections.addAll(menuOpts, "1. Play vs COM (AI)", "2. Local 2-Player", "3. Online - Host Game", "4. Online - Join Game");
 int choice = JOptionPane.showOptionDialog(this,
@@ -844,6 +832,7 @@ startClient();
 private void startOfflineMatch() {
 gameOverShown = false;
 selectedAttackerIdx = -1;
+isProcessingInput = false;
 engine = new GameEngine(savedP1Name, savedP1Deck, savedP2Name, savedP2Deck);
 refreshFromEngine();
 }
@@ -916,7 +905,7 @@ row.setBackground(c.type == CardType.CREATURE ? CARD_CREATURE : CARD_SPELL);
 row.setBorder(BorderFactory.createCompoundBorder(
 BorderFactory.createLineBorder(c.cost >= 7 ? GOLD : Color.GRAY, 1),
 new EmptyBorder(6, 10, 6, 10)));
-row.setToolTipText(c.buildHoverHtml());
+row.setToolTipText(c.buildHoverHtml(""));
 String abilTag = (c.ability != Ability.NONE) ? " (" + c.ability + ")" : "";
 String stats = (c.type == CardType.CREATURE)
 ? String.format("(%d Mana) %s (%d/%d)%s", c.cost, c.name, c.attack, c.health, abilTag)
@@ -1019,6 +1008,10 @@ return buildDefaultDeck();
 }
 // ==================== ACTION DISPATCHER ====================
 private void sendAction(String cmd) {
+if (isProcessingInput) return;
+isProcessingInput = true;
+selectedAttackerIdx = -1;
+try {
 if (currentMode == Mode.ONLINE_CLIENT) {
 if (netOut != null) netOut.println("CMD:" + cmd);
 return;
@@ -1042,19 +1035,23 @@ JOptionPane.showMessageDialog(this,
 refreshFromEngine();
 }
 }
+} finally {
+// Release input lock shortly after UI finishes updating so phantom double-clicks are ignored
+javax.swing.Timer unlockTimer = new javax.swing.Timer(120, e -> isProcessingInput = false);
+unlockTimer.setRepeats(false);
+unlockTimer.start();
+}
 }
 // ==================== AI OPPONENT (EASY / NORMAL / HARD) ====================
 private void runComTurn() {
 Player com = engine.active();
 Player human = engine.opponent();
 Random rng = new Random();
-// 1. Play cards based on difficulty
 boolean played;
 do {
 played = false;
 int chosenIdx = -1;
 if (comDifficulty == Difficulty.EASY) {
-// Easy: Pick first random playable card, occasionally saves mana
 IntList playable = new IntList();
 for (int i = 0; i < com.hand.size(); i++) {
 Card c = com.hand.get(i);
@@ -1067,18 +1064,17 @@ if (!playable.isEmpty() && rng.nextInt(100) < 80) {
 chosenIdx = playable.getInt(rng.nextInt(playable.size()));
 }
 } else {
-// Normal & Hard: Play highest-value card on curve (Hard avoids wasting healing at full HP)
 int bestScore = -1;
 for (int i = 0; i < com.hand.size(); i++) {
 Card c = com.hand.get(i);
 if (c.cost > com.mana) continue;
 if (c.type == CardType.CREATURE && com.board.size() >= MAX_BOARD) continue;
 if (comDifficulty == Difficulty.HARD && c.type == CardType.SPELL && c.attack == 0 && com.hp >= MAX_HP - 2) {
-continue; // Hard AI saves healing spells when near full HP
+continue;
 }
 int score = c.cost * 10 + c.attack + c.health;
 if (comDifficulty == Difficulty.HARD && c.type == CardType.SPELL && c.attack >= human.hp) {
-score += 500; // Prioritize lethal burn spell
+score += 500;
 }
 if (score > bestScore) {
 bestScore = score;
@@ -1091,7 +1087,6 @@ engine.executeCommand(1, "play " + chosenIdx);
 played = true;
 }
 } while (played && !engine.isGameOver());
-// 2. Attack decisions based on difficulty
 for (int i = com.board.size() - 1; i >= 0; i--) {
 if (engine.isGameOver()) break;
 Card attacker = com.board.get(i);
@@ -1099,7 +1094,6 @@ if (!attacker.canAttack) continue;
 boolean mustHitTaunt = human.hasTaunt();
 boolean rushRestricted = attacker.summonedThisTurn && attacker.ability == Ability.RUSH;
 if (comDifficulty == Difficulty.EASY) {
-// Easy: Picks a random valid target
 IntList validTargets = new IntList();
 if (!mustHitTaunt && !rushRestricted) validTargets.add(-1);
 for (int j = 0; j < human.board.size(); j++) {
@@ -1111,7 +1105,6 @@ int pick = validTargets.getInt(rng.nextInt(validTargets.size()));
 engine.executeCommand(1, "attack " + i + " " + pick);
 }
 } else if (comDifficulty == Difficulty.NORMAL) {
-// Normal: Hits face if lethal or empty board, else trades into killable targets
 if (!mustHitTaunt && !rushRestricted && (human.hp <= attacker.attack || human.board.isEmpty())) {
 engine.executeCommand(1, "attack " + i + " -1");
 } else {
@@ -1129,7 +1122,6 @@ engine.executeCommand(1, "attack " + i + " " + target);
 }
 }
 } else {
-// Hard: Checks total board lethal first, otherwise makes favorable/high-threat trades
 int totalReadyFaceDmg = 0;
 if (!mustHitTaunt) {
 for (Card c : com.board) {
@@ -1166,10 +1158,10 @@ engine.executeCommand(1, "attack " + i + " -1");
 }
 }
 }
-// 3. End turn
 if (!engine.isGameOver()) {
 engine.executeCommand(1, "end");
 }
+isProcessingInput = false;
 refreshFromEngine();
 }
 // ==================== ONLINE NETWORKING ====================
@@ -1255,6 +1247,10 @@ StringList oppInfo = StringList.fromSplit(parts.get(6), ",");
 CardList myHand = decodeList(parts.get(7));
 CardList myBoard = decodeList(parts.get(8));
 CardList oppBoard = decodeList(parts.get(9));
+// Reset invalid or exhausted attacker selections so the UI never gets stuck
+if (!isMyTurn || isOver || selectedAttackerIdx < 0 || selectedAttackerIdx >= myBoard.size() || !myBoard.get(selectedAttackerIdx).canAttack) {
+selectedAttackerIdx = -1;
+}
 statusBanner.setText(log + (isMyTurn ? "  (YOUR TURN)" : "  (OPPONENT'S TURN)"));
 endTurnBtn.setEnabled(isMyTurn && !isOver);
 // Opponent Stats
@@ -1283,15 +1279,17 @@ for (int i = 0; i < oppBoard.size(); i++) {
 final int idx = i;
 Card c = oppBoard.get(i);
 boolean validTarget = isMyTurn && !isOver && selectedAttackerIdx != -1 && (!oppHasTaunt || c.ability == Ability.TAUNT);
-JPanel cardUI = createCardComponent(c, false, validTarget, false);
-if (validTarget) {
-cardUI.addMouseListener(new MouseAdapter() {
-public void mouseClicked(MouseEvent e) {
-sendAction("attack " + selectedAttackerIdx + " " + idx);
+String note = "";
+if (selectedAttackerIdx != -1 && oppHasTaunt && c.ability != Ability.TAUNT) {
+note = "Blocked by an enemy TAUNT creature!";
+}
+JPanel cardUI = createCardComponent(c, false, validTarget, false, note, () -> {
+if (selectedAttackerIdx != -1) {
+int attacker = selectedAttackerIdx;
 selectedAttackerIdx = -1;
+sendAction("attack " + attacker + " " + idx);
 }
 });
-}
 oppBoardPanel.add(cardUI);
 }
 // My Board
@@ -1301,33 +1299,34 @@ final int idx = i;
 Card c = myBoard.get(i);
 boolean isSelected = (selectedAttackerIdx == idx);
 boolean canAct = isMyTurn && !isOver && c.canAttack;
-JPanel cardUI = createCardComponent(c, canAct, false, isSelected);
-if (canAct) {
-cardUI.addMouseListener(new MouseAdapter() {
-public void mouseClicked(MouseEvent e) {
+String note = canAct ? (isSelected ? "SELECTED: Click an enemy target or Attack Hero." : "Click to select this attacker.") : "Cannot attack until your next turn.";
+JPanel cardUI = createCardComponent(c, canAct, false, isSelected, note, () -> {
+if (!isProcessingInput) {
 selectedAttackerIdx = (selectedAttackerIdx == idx) ? -1 : idx;
 renderSerializedState(data, false);
 }
 });
-}
 myBoardPanel.add(cardUI);
 }
 // My Hand
 myHandPanel.removeAll();
 int currentMana = Integer.parseInt(myInfo.get(2));
+boolean boardFull = myBoard.size() >= MAX_BOARD;
 for (int i = 0; i < myHand.size(); i++) {
 final int idx = i;
 Card c = myHand.get(i);
-boolean playable = isMyTurn && !isOver && c.cost <= currentMana;
-JPanel cardUI = createCardComponent(c, playable, false, false);
-if (playable) {
-cardUI.addMouseListener(new MouseAdapter() {
-public void mouseClicked(MouseEvent e) {
+boolean hasMana = c.cost <= currentMana;
+boolean hasSpace = (c.type == CardType.SPELL) || !boardFull;
+boolean playable = isMyTurn && !isOver && hasMana && hasSpace;
+String note = "";
+if (!isMyTurn) note = "Wait for your turn.";
+else if (!hasMana) note = "Not enough Mana (Needs " + c.cost + ").";
+else if (!hasSpace) note = "Your Battlefield is full (Max 4 creatures).";
+else note = "Click to play this card!";
+JPanel cardUI = createCardComponent(c, playable, false, false, note, () -> {
 selectedAttackerIdx = -1;
 sendAction("play " + idx);
-}
 });
-}
 myHandPanel.add(cardUI);
 }
 boolean canHitFace = false;
@@ -1338,6 +1337,12 @@ canHitFace = true;
 }
 }
 attackHeroBtn.setVisible(canHitFace);
+// Force full Swing layout and visual repaint across all panels
+oppStatsPanel.revalidate(); oppStatsPanel.repaint();
+oppBoardPanel.revalidate(); oppBoardPanel.repaint();
+myBoardPanel.revalidate();  myBoardPanel.repaint();
+myHandPanel.revalidate();   myHandPanel.repaint();
+myStatsPanel.revalidate();  myStatsPanel.repaint();
 revalidate();
 repaint();
 if (isOver && !gameOverShown) {
@@ -1386,11 +1391,31 @@ lbl.setFont(new Font("SansSerif", Font.BOLD, 14));
 lbl.setForeground(color);
 return lbl;
 }
-private JPanel createCardComponent(Card c, boolean highlightGreen, boolean highlightRed, boolean selected) {
+private void attachCardInteraction(Component comp, String tooltipHtml, Runnable onClick) {
+if (comp instanceof JComponent) {
+((JComponent) comp).setToolTipText(tooltipHtml);
+}
+if (onClick != null) {
+comp.addMouseListener(new MouseAdapter() {
+@Override
+public void mouseReleased(MouseEvent e) {
+if (SwingUtilities.isLeftMouseButton(e)) {
+onClick.run();
+}
+}
+});
+}
+if (comp instanceof Container) {
+for (Component child : ((Container) comp).getComponents()) {
+attachCardInteraction(child, tooltipHtml, onClick);
+}
+}
+}
+private JPanel createCardComponent(Card c, boolean highlightGreen, boolean highlightRed, boolean selected, String extraNote, Runnable onAction) {
 JPanel p = new JPanel(new BorderLayout());
 p.setPreferredSize(new Dimension(148, 166));
 p.setBackground(c.type == CardType.CREATURE ? CARD_CREATURE : CARD_SPELL);
-p.setToolTipText(c.buildHoverHtml());
+boolean isClickable = (highlightGreen || highlightRed || selected);
 Color borderCol = (c.cost >= 7) ? new Color(212, 172, 13) : Color.DARK_GRAY;
 int thickness = 2;
 if (selected) {
@@ -1407,7 +1432,7 @@ borderCol = new Color(190, 195, 210);
 thickness = 3;
 }
 p.setBorder(BorderFactory.createLineBorder(borderCol, thickness));
-if (highlightGreen || highlightRed || selected) {
+if (isClickable) {
 p.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 }
 // Top: Mana & Name
@@ -1468,6 +1493,7 @@ bot.add(atk, BorderLayout.WEST);
 bot.add(hp, BorderLayout.EAST);
 p.add(bot, BorderLayout.SOUTH);
 }
+attachCardInteraction(p, c.buildHoverHtml(extraNote), isClickable ? onAction : null);
 return p;
 }
 public static void main(String... args) {
