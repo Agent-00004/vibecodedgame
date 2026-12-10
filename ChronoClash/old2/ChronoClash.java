@@ -1,4 +1,4 @@
-package ChronoClash.current;
+package ChronoClash.old2;
 
 import javax.sound.sampled.*;
 import javax.swing.*;
@@ -394,7 +394,6 @@ g2.drawLine(cx + 16, cy - 14, cx - 16, cy + 14);
 try {
     g2.setColor(GOLD);
 } catch (Exception e) {
-    // TODO Auto-generated catch block
     e.printStackTrace();
 }
 g2.fillOval(cx - 5, cy - 5, 10, 10);
