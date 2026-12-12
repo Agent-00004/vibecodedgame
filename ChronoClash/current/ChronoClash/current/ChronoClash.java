@@ -398,6 +398,7 @@ int tempMana = 0;
 CardList deck = new CardList();
 CardList hand = new CardList();
 CardList board = new CardList();
+CardList discard = new CardList();
 Player(String name, CardList customDeck) {
 this.name = name;
 CardList source = (customDeck != null && customDeck.size() == DECK_SIZE) ? customDeck : buildDefaultDeck();
@@ -430,6 +431,7 @@ if (hand.size() < MAX_HAND) {
 hand.add(c);
 return name + " drew a card.";
 }
+discard.add(c);
 return name + "'s hand is full! Burned " + c.name + ".";
 }
 void startTurn() {
@@ -509,6 +511,7 @@ lastEvent = "SUMMON";
 } else {
 me.spendMana(c.cost);
 me.hand.remove(idx);
+me.discard.add(c);
 if (c.attack > 0) {
 opp.hp -= c.attack;
 recordLog(me.name + " cast " + c.name + " dealing " + c.attack + " dmg to " + opp.name + ".");
@@ -524,6 +527,7 @@ case "discard": {
 int idx = Integer.parseInt(parts.get(1));
 if (idx < 0 || idx >= me.hand.size()) return false;
 Card burned = me.hand.remove(idx);
+me.discard.add(burned);
 me.tempMana++;
 recordLog(me.name + " discarded " + burned.name + " for +1 Temp Mana (Total: " + me.totalMana() + ").");
 lastEvent = "DISCARD";
@@ -585,10 +589,12 @@ msg += " (Defender Poison)";
 }
 if (defender.health <= 0) {
 opp.board.remove(targetIdx);
+opp.discard.add(defender);
 msg += " - " + defender.name + " died";
 }
 if (attacker.health <= 0) {
 me.board.remove(myIdx);
+me.discard.add(attacker);
 msg += " - " + attacker.name + " died";
 }
 recordLog(msg + ".");
@@ -627,6 +633,8 @@ sb.append(encodeList(me.hand)).append("#");
 sb.append(encodeList(me.board)).append("#");
 sb.append(encodeList(opp.board)).append("#");
 sb.append(encodeHistory());
+sb.append("#").append(encodeList(me.discard));
+sb.append("#").append(encodeList(opp.discard));
 return sb.toString();
 }
 String encodeHistory() {
@@ -1430,6 +1438,8 @@ CardList myHand = decodeList(parts.get(7));
 CardList myBoard = decodeList(parts.get(8));
 CardList oppBoard = decodeList(parts.get(9));
 String historyRaw = parts.size() > 10 ? parts.get(10) : "NONE";
+CardList myDiscard = decodeListAt(parts, 11);
+CardList oppDiscard = decodeListAt(parts, 12);
 if (!isMyTurn || isOver || selectedAttackerIdx < 0 || selectedAttackerIdx >= myBoard.size() || !myBoard.get(selectedAttackerIdx).canAttack) {
 selectedAttackerIdx = -1;
 }
@@ -1456,6 +1466,7 @@ oppStatsPanel.add(makeStatBadge("OPPONENT: " + oppInfo.get(0), Color.WHITE));
 oppStatsPanel.add(makeStatBadge("HP: " + oppInfo.get(1) + "/" + MAX_HP, new Color(231, 76, 60)));
 oppStatsPanel.add(makeStatBadge(oppManaTxt, new Color(52, 152, 219)));
 oppStatsPanel.add(makeStatBadge("Hand: " + oppInfo.get(5) + " | Deck: " + oppInfo.get(4), Color.LIGHT_GRAY));
+oppStatsPanel.add(makeDiscardPileButton("OPPONENT", oppDiscard));
 // My Stats
 int myRegMana = Integer.parseInt(myInfo.get(2));
 int myTempMana = myInfo.size() > 5 ? Integer.parseInt(myInfo.get(5)) : 0;
@@ -1468,6 +1479,7 @@ myStatsPanel.add(makeStatBadge("YOU: " + myInfo.get(0), GOLD));
 myStatsPanel.add(makeStatBadge("HP: " + myInfo.get(1) + "/" + MAX_HP, new Color(46, 204, 113)));
 myStatsPanel.add(makeStatBadge(myManaTxt, myTempMana > 0 ? new Color(130, 224, 170) : new Color(52, 152, 219)));
 myStatsPanel.add(makeStatBadge("Deck: " + myInfo.get(4), Color.LIGHT_GRAY));
+myStatsPanel.add(makeDiscardPileButton("YOUR", myDiscard));
 // Check if opponent has Taunt
 boolean oppHasTaunt = false;
 for (Card c : oppBoard) {
@@ -1559,6 +1571,48 @@ SoundFX.playWin();
 SwingUtilities.invokeLater(() -> handleGameOver(winner));
 }
 }
+private JButton makeDiscardPileButton(String owner, CardList discard) {
+JButton button = new JButton(owner + " DISCARD (" + discard.size() + ")");
+styleActionButton(button, new Color(52, 73, 94), 11);
+button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+button.addActionListener(e -> showDiscardPile(owner, discard));
+return button;
+}
+private void showDiscardPile(String owner, CardList discard) {
+JDialog dialog = new JDialog(this, owner + " DISCARD PILE (" + discard.size() + ")", true);
+JPanel cards = new JPanel();
+cards.setLayout(new BoxLayout(cards, BoxLayout.Y_AXIS));
+cards.setBackground(BOARD_BG);
+cards.setBorder(new EmptyBorder(10, 10, 10, 10));
+if (discard.isEmpty()) {
+JLabel emptyMessage = new JLabel("No cards in the discard pile.", SwingConstants.CENTER);
+emptyMessage.setForeground(Color.WHITE);
+emptyMessage.setAlignmentX(Component.CENTER_ALIGNMENT);
+cards.add(emptyMessage);
+} else {
+for (int start = 0; start < discard.size(); start += 3) {
+JPanel row = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 8));
+row.setBackground(BOARD_BG);
+for (int i = start; i < Math.min(start + 3, discard.size()); i++) {
+row.add(createCardComponent(discard.get(i), false, false, false, false, "In the discard pile.", null, null));
+}
+row.setMaximumSize(new Dimension(Integer.MAX_VALUE, row.getPreferredSize().height));
+row.setAlignmentX(Component.CENTER_ALIGNMENT);
+cards.add(row);
+}
+}
+JScrollPane scroll = new JScrollPane(cards);
+scroll.getVerticalScrollBar().setUnitIncrement(16);
+dialog.add(scroll, BorderLayout.CENTER);
+JButton closeButton = new JButton("CLOSE");
+closeButton.addActionListener(e -> dialog.dispose());
+JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+footer.add(closeButton);
+dialog.add(footer, BorderLayout.SOUTH);
+dialog.setSize(500, 500);
+dialog.setLocationRelativeTo(this);
+dialog.setVisible(true);
+}
 private void handleGameOver(String winner) {
 StringList endOpts = new StringList();
 Collections.addAll(endOpts, "Rematch", "Return to Home Page", "Exit");
@@ -1592,6 +1646,10 @@ for (String item : items) {
 list.add(Card.deserialize(item));
 }
 return list;
+}
+private static CardList decodeListAt(StringList parts, int index) {
+if (index >= parts.size()) return new CardList();
+return decodeList(parts.get(index));
 }
 private JLabel makeStatBadge(String text, Color color) {
 JLabel lbl = new JLabel(text);
