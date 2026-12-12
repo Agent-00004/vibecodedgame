@@ -1154,17 +1154,11 @@ headerLbl.setFont(new Font("SansSerif", Font.BOLD, 16));
 headerLbl.setForeground(GOLD);
 headerLbl.setBorder(new EmptyBorder(10, 10, 5, 10));
 JButton confirmBtn = new JButton("Confirm Deck (40/40)");
-confirmBtn.setFont(new Font("SansSerif", Font.BOLD, 13));
-confirmBtn.setBackground(new Color(39, 174, 96));
-confirmBtn.setForeground(Color.WHITE);
+styleActionButton(confirmBtn, new Color(39, 174, 96), 13);
 JButton saveFileBtn = new JButton("Save to File (.txt)");
-saveFileBtn.setFont(new Font("SansSerif", Font.BOLD, 13));
-saveFileBtn.setBackground(new Color(41, 128, 185));
-saveFileBtn.setForeground(Color.WHITE);
+styleActionButton(saveFileBtn, new Color(41, 128, 185), 13);
 JButton saveAccountBtn = new JButton("Save to Account");
-saveAccountBtn.setFont(new Font("SansSerif", Font.BOLD, 13));
-saveAccountBtn.setBackground(new Color(39, 174, 96));
-saveAccountBtn.setForeground(Color.WHITE);
+styleActionButton(saveAccountBtn, new Color(39, 174, 96), 13);
 saveAccountBtn.setVisible(saveToAccount);
 Runnable updateHeader = () -> {
 int total = counts.sum();
@@ -1202,6 +1196,8 @@ countLbl.setFont(new Font("SansSerif", Font.BOLD, 13));
 countLabels.add(countLbl);
 JButton minusBtn = new JButton("-");
 JButton plusBtn = new JButton("+");
+styleActionButton(minusBtn, new Color(52, 73, 94), 14);
+styleActionButton(plusBtn, new Color(52, 73, 94), 14);
 minusBtn.setMargin(new Insets(2, 8, 2, 8));
 plusBtn.setMargin(new Insets(2, 8, 2, 8));
 minusBtn.addActionListener(e -> {
@@ -1233,6 +1229,7 @@ scrollPane.getVerticalScrollBar().setUnitIncrement(16);
 JPanel bottomBar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 10));
 bottomBar.setBackground(new Color(18, 22, 30));
 JButton clearBtn = new JButton("Clear All");
+styleActionButton(clearBtn, new Color(100, 105, 115), 13);
 clearBtn.addActionListener(e -> {
 counts.fillZeros(catalog.size());
 for (int i = 0; i < countLabels.size(); i++) {
@@ -1241,6 +1238,7 @@ countLabels.get(i).setText("0/" + MAX_COPIES);
 updateHeader.run();
 });
 JButton loadBtn = new JButton("Load Saved (.txt)");
+styleActionButton(loadBtn, new Color(41, 128, 185), 13);
 loadBtn.addActionListener(e -> {
 CardList loaded = loadDeckFromFile();
 if (loaded == null) {
