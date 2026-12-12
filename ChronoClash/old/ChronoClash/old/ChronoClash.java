@@ -1,3 +1,5 @@
+package ChronoClash.old;
+
 import javax.sound.sampled.*;
 import javax.swing.*;
 import javax.swing.border.*;

@@ -1,7 +1,5 @@
 package ChronoClash.current;
 
-
-
 import javax.sound.sampled.*;
 import javax.swing.*;
 import javax.swing.border.*;
@@ -143,8 +141,7 @@ public class ChronoClash extends JFrame {
             sb.append("<b style='font-size:13px; color:#F1C40F;'>").append(name).append("</b> ");
             sb.append("<span style='color:#5DADE2;'>(").append(cost).append(" Mana)</span><br>");
             if (type == CardType.CREATURE) {
-                sb.append("<b>Type:</b> Creature &nbsp;|&nbsp; <b>ATK:</b> ").append(attack).append(" &nbsp;|&nbsp; <b>HP:</b> ").append(health).append("<br>");
-                sb.append("<b>Status:</b> ").append(canAttack ? (summonedThisTurn ? "Rush Ready (Creatures Only)" : "Ready to Attack") : "Exhausted (ZZZ)").append("<br><br>");
+                sb.append("<b>Type:</b> Creature &nbsp;|&nbsp; <b>ATK:</b> ").append(attack).append(" &nbsp;|&nbsp; <b>HP:</b> ").append(health).append("<br><br>");
                 sb.append("<span style='color:#A9DFBF;'>").append(getAbilityDefinition(ability)).append("</span>");
             } else {
                 sb.append("<b>Type:</b> Instant Spell<br><br>");
@@ -813,7 +810,7 @@ BorderFactory.createLineBorder(Color.GRAY), "OPPONENT'S BATTLEFIELD (Max 6 Creat
 TitledBorder.LEFT, TitledBorder.TOP, new Font("SansSerif", Font.BOLD, 11), Color.LIGHT_GRAY));
 myBoardPanel.setBackground(BOARD_BG);
 myBoardPanel.setBorder(BorderFactory.createTitledBorder(
-BorderFactory.createLineBorder(Color.GRAY), "YOUR BATTLEFIELD (Max 6 Creatures | Click READY unit, then target)",
+BorderFactory.createLineBorder(Color.GRAY), "YOUR BATTLEFIELD (Max 6 Creatures | Click upright unit, then target)",
 TitledBorder.LEFT, TitledBorder.TOP, new Font("SansSerif", Font.BOLD, 11), Color.LIGHT_GRAY));
 myHandPanel.setBackground(new Color(28, 34, 46));
 myHandPanel.setBorder(BorderFactory.createTitledBorder(
@@ -1489,7 +1486,7 @@ String note = "";
 if (selectedAttackerIdx != -1 && oppHasTaunt && c.ability != Ability.TAUNT) {
 note = "Blocked by an enemy TAUNT creature!";
 }
-JPanel cardUI = createCardComponent(c, false, validTarget, false, note, () -> {
+JPanel cardUI = createCardComponent(c, true, false, validTarget, false, note, () -> {
 if (selectedAttackerIdx != -1) {
 int attacker = selectedAttackerIdx;
 selectedAttackerIdx = -1;
@@ -1506,7 +1503,7 @@ Card c = myBoard.get(i);
 boolean isSelected = (selectedAttackerIdx == idx);
 boolean canAct = isMyTurn && !isOver && c.canAttack;
 String note = canAct ? (isSelected ? "SELECTED: Click an enemy target or Attack Hero." : "Left-click to select this attacker.") : "Cannot attack until your next turn.";
-JPanel cardUI = createCardComponent(c, canAct, false, isSelected, note, () -> {
+JPanel cardUI = createCardComponent(c, true, canAct, false, isSelected, note, () -> {
 if (!isProcessingInput) {
 selectedAttackerIdx = (selectedAttackerIdx == idx) ? -1 : idx;
 renderSerializedState(data, false);
@@ -1529,7 +1526,7 @@ if (!isMyTurn) note = "Wait for your turn.";
 else if (!hasMana) note = "Not enough Mana (Needs " + c.cost + "). Right-click to discard for +1 Temp Mana.";
 else if (!hasSpace) note = "Battlefield full (Max 6). Right-click to discard for +1 Temp Mana.";
 else note = "Left-click to play! Right-click to discard for +1 Temp Mana.";
-JPanel cardUI = createCardComponent(c, playable, false, false, note,
+JPanel cardUI = createCardComponent(c, false, playable, false, false, note,
 playable ? () -> {
 selectedAttackerIdx = -1;
 sendAction("play " + idx);
@@ -1624,7 +1621,7 @@ attachCardInteraction(child, tooltipHtml, onLeftClick, onRightClick);
 }
 }
 }
-private JPanel createCardComponent(Card c, boolean highlightGreen, boolean highlightRed, boolean selected, String extraNote, Runnable onLeftClick, Runnable onRightClick) {
+private JPanel createCardComponent(Card c, boolean rotateWhenUnready, boolean highlightGreen, boolean highlightRed, boolean selected, String extraNote, Runnable onLeftClick, Runnable onRightClick) {
 JPanel p = new JPanel(new BorderLayout());
 // Slightly more compact width so 6 creatures + 8 hand cards fit cleanly on screen
 p.setPreferredSize(new Dimension(128, 152));
@@ -1667,7 +1664,7 @@ JPanel midWrapper = new JPanel(new BorderLayout());
 midWrapper.setOpaque(false);
 CardArtCanvas artCanvas = new CardArtCanvas(c);
 midWrapper.add(artCanvas, BorderLayout.NORTH);
-JPanel textBox = new JPanel(new GridLayout(2, 1));
+JPanel textBox = new JPanel(new GridLayout(c.type == CardType.CREATURE ? 1 : 2, 1));
 textBox.setOpaque(false);
 String abilityText = (c.ability != Ability.NONE) ? "(" + c.ability + ")" : (c.type == CardType.CREATURE ? "CREATURE" : "SPELL");
 JLabel abilityLbl = new JLabel(abilityText, SwingConstants.CENTER);
@@ -1677,19 +1674,14 @@ else if (c.ability == Ability.RUSH) abilityLbl.setForeground(new Color(241, 196,
 else if (c.ability == Ability.LIFESTEAL) abilityLbl.setForeground(new Color(255, 105, 180));
 else if (c.ability == Ability.POISON) abilityLbl.setForeground(new Color(46, 204, 113));
 else abilityLbl.setForeground(Color.LIGHT_GRAY);
-String subText;
-if (c.type == CardType.CREATURE) {
-subText = c.canAttack ? (c.summonedThisTurn ? "RUSH READY" : "READY") : "ZZZ";
-} else if (c.attack > 0) {
-subText = "Deal " + c.attack + " Dmg";
-} else {
-subText = "Heal " + c.health + " HP";
-}
-JLabel effectLbl = new JLabel(subText, SwingConstants.CENTER);
-effectLbl.setForeground(c.canAttack && c.type == CardType.CREATURE ? new Color(46, 204, 113) : Color.WHITE);
-effectLbl.setFont(new Font("SansSerif", Font.PLAIN, 10));
 textBox.add(abilityLbl);
+if (c.type == CardType.SPELL) {
+String effectText = c.attack > 0 ? "Deal " + c.attack + " Dmg" : "Heal " + c.health + " HP";
+JLabel effectLbl = new JLabel(effectText, SwingConstants.CENTER);
+effectLbl.setForeground(Color.WHITE);
+effectLbl.setFont(new Font("SansSerif", Font.PLAIN, 10));
 textBox.add(effectLbl);
+}
 midWrapper.add(textBox, BorderLayout.CENTER);
 p.add(midWrapper, BorderLayout.CENTER);
 // Bottom: Attack & Health
@@ -1707,8 +1699,43 @@ bot.add(atk, BorderLayout.WEST);
 bot.add(hp, BorderLayout.EAST);
 p.add(bot, BorderLayout.SOUTH);
 }
-attachCardInteraction(p, c.buildHoverHtml(extraNote), onLeftClick, onRightClick);
+String tooltipHtml = c.buildHoverHtml(extraNote);
+if (rotateWhenUnready && c.type == CardType.CREATURE && !c.canAttack) {
+JPanel rotated = new RotatedCardPanel(p);
+rotated.setCursor(p.getCursor());
+attachCardInteraction(rotated, tooltipHtml, onLeftClick, onRightClick);
+return rotated;
+}
+attachCardInteraction(p, tooltipHtml, onLeftClick, onRightClick);
 return p;
+}
+private static class RotatedCardPanel extends JPanel {
+private final JPanel card;
+
+RotatedCardPanel(JPanel card) {
+super(null);
+this.card = card;
+setOpaque(false);
+setPreferredSize(new Dimension(128, 152));
+add(card);
+}
+
+@Override
+public void doLayout() {
+card.setBounds(0, 0, 128, 152);
+}
+
+@Override
+protected void paintChildren(Graphics g) {
+Graphics2D g2 = (Graphics2D) g.create();
+double scale = Math.min(getWidth() / 152.0, getHeight() / 128.0);
+g2.translate((getWidth() - 152 * scale) / 2, (getHeight() - 128 * scale) / 2);
+g2.scale(scale, scale);
+g2.translate(152, 0);
+g2.rotate(Math.PI / 2);
+super.paintChildren(g2);
+g2.dispose();
+}
 }
 public static void main(String... args) {
 SwingUtilities.invokeLater(ChronoClash::new);
