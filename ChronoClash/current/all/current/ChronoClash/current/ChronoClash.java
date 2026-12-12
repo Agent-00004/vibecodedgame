@@ -3,6 +3,7 @@ package ChronoClash.current;
 import javax.sound.sampled.*;
 import javax.swing.*;
 import javax.swing.border.*;
+
 import java.awt.*;
 import java.awt.event.*;
 import java.awt.geom.*;
@@ -668,6 +669,10 @@ private String savedP1Name = "Player 1";
 private String savedP2Name = "Player 2";
 private CardList savedP1Deck;
 private CardList savedP2Deck;
+private final AccountClient accountClient = new AccountClient();
+private AccountClient.Profile accountProfile;
+private JLabel accountStatusLabel;
+private JLabel accountProgressLabel;
 private ServerSocket serverSocket;
 private Socket clientSocket;
 private PrintWriter netOut;
@@ -693,6 +698,18 @@ private final Color CARD_CREATURE = new Color(46, 66, 86);
 private final Color CARD_SPELL = new Color(96, 46, 118);
 private final static Color GOLD = new Color(241, 196, 15);
 public ChronoClash() {
+int localAccountPort = accountClient.embeddedLocalServerPort();
+if (localAccountPort != -1) {
+try {
+AccountServer.ensureLocalServer(localAccountPort);
+} catch (IOException e) {
+JOptionPane.showMessageDialog(null,
+"Could not start the local account service: " + e.getMessage()
+    + "\nCheck that the configured account port is available.",
+"Account Service Error", JOptionPane.ERROR_MESSAGE);
+throw new IllegalStateException("Could not start the local account service.", e);
+}
+}
 ToolTipManager.sharedInstance().setInitialDelay(250);
 ToolTipManager.sharedInstance().setDismissDelay(15000);
 UIManager.put("ToolTip.background", new Color(18, 22, 32));
@@ -710,6 +727,7 @@ rootContainer.add(buildBattleScreen(), "BATTLE");
 add(rootContainer);
 setVisible(true);
 goToHomePage();
+authenticateUser();
 }
 // ==================== MAIN HOME PAGE ====================
 private JPanel buildHomeScreen() {
@@ -717,7 +735,7 @@ JPanel home = new JPanel(new BorderLayout());
 home.setBackground(BG_DARK);
 home.setBorder(new EmptyBorder(30, 40, 30, 40));
 // Title Header
-JPanel titleBox = new JPanel(new GridLayout(3, 1, 0, 8));
+JPanel titleBox = new JPanel(new GridLayout(4, 1, 0, 8));
 titleBox.setOpaque(false);
 JLabel titleLbl = new JLabel("CHRONOCLASH TCG", SwingConstants.CENTER);
 titleLbl.setFont(new Font("SansSerif", Font.BOLD, 44));
@@ -731,6 +749,22 @@ tipLbl.setForeground(Color.LIGHT_GRAY);
 titleBox.add(titleLbl);
 titleBox.add(subLbl);
 titleBox.add(tipLbl);
+JPanel accountPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 12, 0));
+accountPanel.setOpaque(false);
+accountStatusLabel = new JLabel("Not signed in");
+accountStatusLabel.setForeground(Color.WHITE);
+accountProgressLabel = new JLabel("");
+accountProgressLabel.setForeground(new Color(174, 214, 241));
+JButton signOutButton = makeHomeButton("SIGN OUT", new Color(100, 105, 115));
+signOutButton.addActionListener(e -> {
+accountClient.logout();
+accountProfile = null;
+authenticateUser();
+});
+accountPanel.add(accountStatusLabel);
+accountPanel.add(accountProgressLabel);
+accountPanel.add(signOutButton);
+titleBox.add(accountPanel);
 home.add(titleBox, BorderLayout.NORTH);
 // Center Mode Selection Grid
 JPanel centerWrap = new JPanel(new GridBagLayout());
@@ -748,7 +782,7 @@ JButton joinBtn = makeHomeButton("ONLINE MULTIPLAYER - JOIN GAME", new Color(211
 joinBtn.addActionListener(e -> launchOnlineJoin());
 JButton deckBtn = makeHomeButton("CUSTOM DECK BUILDER (40 CARDS)", new Color(52, 73, 94));
 deckBtn.addActionListener(e -> {
-savedP1Deck = openDeckBuilderDialog(savedP1Name, savedP1Deck);
+savedP1Deck = openDeckBuilderDialog(savedP1Name, savedP1Deck, true);
 });
 btnStack.add(vsComBtn);
 btnStack.add(local2pBtn);
@@ -763,6 +797,95 @@ footer.setForeground(Color.GRAY);
 footer.setFont(new Font("SansSerif", Font.PLAIN, 12));
 home.add(footer, BorderLayout.SOUTH);
 return home;
+}
+private void authenticateUser() {
+while (!accountClient.isSignedIn()) {
+JTextField usernameField = new JTextField(18);
+JPasswordField passwordField = new JPasswordField(18);
+JPanel fields = new JPanel(new GridLayout(2, 2, 8, 8));
+fields.add(new JLabel("Username"));
+fields.add(usernameField);
+fields.add(new JLabel("Password (10+ characters)"));
+fields.add(passwordField);
+Object[] options = {"Sign In", "Create Account", "Exit"};
+int choice = JOptionPane.showOptionDialog(this, fields, "ChronoClash Account",
+JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, options, options[0]);
+if (choice == 2 || choice == JOptionPane.CLOSED_OPTION) {
+System.exit(0);
+return;
+}
+if (choice != 0 && choice != 1) continue;
+char[] password = passwordField.getPassword();
+try {
+if (choice == 1) accountClient.register(usernameField.getText().trim(), password);
+else accountClient.login(usernameField.getText().trim(), password);
+accountProfile = accountClient.loadProfile();
+CardList accountDeck = cardListFromNames(accountProfile.deck);
+if (accountProfile.username == null || accountProfile.username.isEmpty()) {
+throw new IllegalStateException("The account service returned an invalid username.");
+}
+savedP1Name = accountProfile.username;
+savedP1Deck = accountDeck;
+updateAccountDisplay();
+} catch (Exception e) {
+accountClient.logout();
+JOptionPane.showMessageDialog(this, e.getMessage(), "Account Sign-In Failed", JOptionPane.ERROR_MESSAGE);
+} finally {
+java.util.Arrays.fill(password, '\0');
+}
+}
+}
+private void updateAccountDisplay() {
+if (accountProfile == null) return;
+accountStatusLabel.setText("SIGNED IN: " + accountProfile.username);
+accountProgressLabel.setText("Wins: " + accountProfile.wins + " | Losses: " + accountProfile.losses);
+}
+private static CardList cardListFromNames(java.util.List<String> names) {
+if (names == null || names.size() != DECK_SIZE) {
+throw new IllegalStateException("The saved account deck is invalid; expected exactly 40 cards.");
+}
+CardList catalog = getCardCatalog();
+CardList deck = new CardList();
+IntList counts = new IntList();
+counts.fillZeros(catalog.size());
+for (String name : names) {
+boolean found = false;
+for (int i = 0; i < catalog.size(); i++) {
+if (catalog.get(i).name.equals(name)) {
+int count = counts.getInt(i) + 1;
+if (count > MAX_COPIES) {
+throw new IllegalStateException("The saved account deck has more than 4 copies of " + name + ".");
+}
+counts.setInt(i, count);
+deck.add(catalog.get(i).copy());
+found = true;
+break;
+}
+}
+if (!found) throw new IllegalStateException("The saved account deck contains an unknown card: " + name);
+}
+return deck;
+}
+private boolean saveAccountDeck(CardList deck, boolean showSuccess) {
+if (deck == null || deck.size() != DECK_SIZE) return false;
+java.util.List<String> names = new ArrayList<>();
+for (Card card : deck) names.add(card.name);
+try {
+accountClient.saveDeck(names);
+} catch (Exception e) {
+JOptionPane.showMessageDialog(this, "Could not save your account deck: " + e.getMessage(),
+"Account Save Failed", JOptionPane.ERROR_MESSAGE);
+return false;
+}
+try {
+accountProfile = accountClient.loadProfile();
+updateAccountDisplay();
+} catch (Exception e) {
+JOptionPane.showMessageDialog(this, "Deck saved, but account progress could not be refreshed: " + e.getMessage(),
+"Account Refresh Failed", JOptionPane.ERROR_MESSAGE);
+}
+if (showSuccess) JOptionPane.showMessageDialog(this, "Deck saved to your account.", "Deck Saved", JOptionPane.INFORMATION_MESSAGE);
+return true;
 }
 private JButton makeHomeButton(String text, Color bg) {
 JButton b = new JButton(text);
@@ -949,41 +1072,33 @@ if (dPick == -1) return;
 if (dPick == 0) comDifficulty = Difficulty.EASY;
 else if (dPick == 2) comDifficulty = Difficulty.HARD;
 else comDifficulty = Difficulty.NORMAL;
-String name = JOptionPane.showInputDialog(this, "Enter your name:", savedP1Name);
-if (name == null) return;
-savedP1Name = name.trim().isEmpty() ? "Player 1" : name.trim();
+savedP1Name = accountProfile.username;
 savedP2Name = "ChronoBot (" + comDifficulty + ")";
-savedP1Deck = promptDeckSelection(savedP1Name, savedP1Deck);
+savedP1Deck = promptDeckSelection(savedP1Name, savedP1Deck, true);
 savedP2Deck = (comDifficulty == Difficulty.HARD) ? buildHardComDeck() : buildDefaultDeck();
 startOfflineMatch();
 }
 private void launchLocal2P() {
 currentMode = Mode.LOCAL_2P;
-String n1 = JOptionPane.showInputDialog(this, "Enter Player 1 name:", "Player 1");
-if (n1 == null) return;
-savedP1Name = n1.trim().isEmpty() ? "Player 1" : n1.trim();
-savedP1Deck = promptDeckSelection(savedP1Name, savedP1Deck);
+savedP1Name = accountProfile.username;
+savedP1Deck = promptDeckSelection(savedP1Name, savedP1Deck, true);
 String n2 = JOptionPane.showInputDialog(this, "Enter Player 2 name:", "Player 2");
 if (n2 == null) return;
 savedP2Name = n2.trim().isEmpty() ? "Player 2" : n2.trim();
-savedP2Deck = promptDeckSelection(savedP2Name, savedP2Deck);
+savedP2Deck = promptDeckSelection(savedP2Name, savedP2Deck, false);
 startOfflineMatch();
 }
 private void launchOnlineHost() {
 currentMode = Mode.ONLINE_HOST;
-String hostName = JOptionPane.showInputDialog(this, "Enter Host Name:", "Host");
-if (hostName == null) return;
-savedP1Name = hostName.trim().isEmpty() ? "Host" : hostName.trim();
-savedP1Deck = promptDeckSelection(savedP1Name, savedP1Deck);
+savedP1Name = accountProfile.username;
+savedP1Deck = promptDeckSelection(savedP1Name, savedP1Deck, true);
 rootLayout.show(rootContainer, "BATTLE");
 startHost();
 }
 private void launchOnlineJoin() {
 currentMode = Mode.ONLINE_CLIENT;
-String guestName = JOptionPane.showInputDialog(this, "Enter Your Name:", "Guest");
-if (guestName == null) return;
-savedP2Name = guestName.trim().isEmpty() ? "Guest" : guestName.trim();
-savedP2Deck = promptDeckSelection(savedP2Name, savedP2Deck);
+savedP2Name = accountProfile.username;
+savedP2Deck = promptDeckSelection(savedP2Name, savedP2Deck, true);
 rootLayout.show(rootContainer, "BATTLE");
 startClient();
 }
@@ -995,7 +1110,7 @@ engine = new GameEngine(savedP1Name, savedP1Deck, savedP2Name, savedP2Deck);
 rootLayout.show(rootContainer, "BATTLE");
 refreshFromEngine();
 }
-private CardList promptDeckSelection(String playerName, CardList currentDeck) {
+private CardList promptDeckSelection(String playerName, CardList currentDeck, boolean saveToAccount) {
 CardList fileDeck = loadDeckFromFile();
 StringList choiceList = new StringList();
 choiceList.add("Use Current / Starter Deck (40 Cards)");
@@ -1008,13 +1123,14 @@ playerName + ": Choose your 40-card deck setup:",
 "Deck Selection - " + playerName,
 JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, choiceList.toObjArray(), choiceList.get(0));
 if (pick == 1) {
-return openDeckBuilderDialog(playerName, currentDeck);
+return openDeckBuilderDialog(playerName, currentDeck, saveToAccount);
 } else if (pick == 2 && fileDeck != null) {
+if (saveToAccount && !saveAccountDeck(fileDeck, false)) return currentDeck;
 return fileDeck;
 }
 return (currentDeck != null && currentDeck.size() == DECK_SIZE) ? currentDeck : buildDefaultDeck();
 }
-private CardList openDeckBuilderDialog(String playerName, CardList initialDeck) {
+private CardList openDeckBuilderDialog(String playerName, CardList initialDeck, boolean saveToAccount) {
 JDialog dialog = new JDialog(this, "Deck Builder - " + playerName + " (Select 40 Cards, Max 4 per Card)", true);
 dialog.setSize(900, 640);
 dialog.setLocationRelativeTo(this);
@@ -1045,11 +1161,17 @@ JButton saveFileBtn = new JButton("Save to File (.txt)");
 saveFileBtn.setFont(new Font("SansSerif", Font.BOLD, 13));
 saveFileBtn.setBackground(new Color(41, 128, 185));
 saveFileBtn.setForeground(Color.WHITE);
+JButton saveAccountBtn = new JButton("Save to Account");
+saveAccountBtn.setFont(new Font("SansSerif", Font.BOLD, 13));
+saveAccountBtn.setBackground(new Color(39, 174, 96));
+saveAccountBtn.setForeground(Color.WHITE);
+saveAccountBtn.setVisible(saveToAccount);
 Runnable updateHeader = () -> {
 int total = counts.sum();
 headerLbl.setText(playerName + "'s Deck: " + total + " / " + DECK_SIZE + " Cards (Max " + MAX_COPIES + " copies per card)");
 confirmBtn.setEnabled(total == DECK_SIZE);
 saveFileBtn.setEnabled(total == DECK_SIZE);
+saveAccountBtn.setEnabled(total == DECK_SIZE);
 };
 updateHeader.run();
 JPanel grid = new JPanel(new GridLayout(0, 2, 8, 8));
@@ -1147,16 +1269,25 @@ for (int q = 0; q < counts.getInt(i); q++) toSave.add(catalog.get(i).copy());
 saveDeckToFile(toSave);
 JOptionPane.showMessageDialog(dialog, "40-card deck saved to " + DECK_FILE + "!");
 });
+saveAccountBtn.addActionListener(e -> {
+CardList toSave = new CardList();
+for (int i = 0; i < catalog.size(); i++) {
+for (int q = 0; q < counts.getInt(i); q++) toSave.add(catalog.get(i).copy());
+}
+saveAccountDeck(toSave, true);
+});
 final CardList resultDeck = new CardList();
 confirmBtn.addActionListener(e -> {
 for (int i = 0; i < catalog.size(); i++) {
 for (int q = 0; q < counts.getInt(i); q++) resultDeck.add(catalog.get(i).copy());
 }
+if (saveToAccount && !saveAccountDeck(resultDeck, false)) return;
 dialog.dispose();
 });
 bottomBar.add(clearBtn);
 bottomBar.add(loadBtn);
 bottomBar.add(saveFileBtn);
+if (saveToAccount) bottomBar.add(saveAccountBtn);
 bottomBar.add(confirmBtn);
 dialog.add(headerLbl, BorderLayout.NORTH);
 dialog.add(scrollPane, BorderLayout.CENTER);
@@ -1614,6 +1745,26 @@ dialog.setLocationRelativeTo(this);
 dialog.setVisible(true);
 }
 private void handleGameOver(String winner) {
+if (!winner.equals("Draw!")) {
+String accountPlayerName = currentMode == Mode.ONLINE_CLIENT ? savedP2Name : savedP1Name;
+boolean resultRecorded = true;
+try {
+accountClient.recordResult(winner.equals(accountPlayerName));
+} catch (Exception e) {
+resultRecorded = false;
+JOptionPane.showMessageDialog(this, "Could not save match result: " + e.getMessage(),
+"Progress Save Failed", JOptionPane.ERROR_MESSAGE);
+}
+if (resultRecorded) {
+try {
+accountProfile = accountClient.loadProfile();
+updateAccountDisplay();
+} catch (Exception e) {
+JOptionPane.showMessageDialog(this, "Match result was recorded, but account progress could not be refreshed: " + e.getMessage(),
+"Account Refresh Failed", JOptionPane.ERROR_MESSAGE);
+}
+}
+}
 StringList endOpts = new StringList();
 Collections.addAll(endOpts, "Rematch", "Return to Home Page", "Exit");
 int choice = JOptionPane.showOptionDialog(this,

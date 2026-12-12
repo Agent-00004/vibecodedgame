@@ -1,0 +1,12 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "java",
+      "name": "ChronoClash (accounts auto-start)",
+      "request": "launch",
+      "mainClass": "ChronoClash.current.ChronoClash",
+      "cwd": "${workspaceFolder}"
+    }
+  ]
+}
