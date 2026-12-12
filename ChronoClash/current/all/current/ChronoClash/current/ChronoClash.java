@@ -223,6 +223,17 @@ public class ChronoClash extends JFrame {
         return deck;
     }
 
+    static CardList buildStoryDeck(int... indices) {
+        CardList catalog = getCardCatalog();
+        CardList deck = new CardList();
+        for (int idx : indices) {
+            for (int copy = 0; copy < MAX_COPIES; copy++) {
+                deck.add(catalog.get(idx).copy());
+            }
+        }
+        return deck;
+    }
+
     static void saveDeckToFile(CardList deck) {
         try {
             StringList lines = new StringList();
@@ -658,7 +669,7 @@ return sb.toString();
 }
 }
 // ==================== GUI STATE & SCREEN ROUTER ====================
-enum Mode { VS_COM, LOCAL_2P, ONLINE_HOST, ONLINE_CLIENT }
+enum Mode { VS_COM, LOCAL_2P, ONLINE_HOST, ONLINE_CLIENT, STORY }
 private Mode currentMode;
 private Difficulty comDifficulty = Difficulty.NORMAL;
 private GameEngine engine;
@@ -677,6 +688,8 @@ private ServerSocket serverSocket;
 private Socket clientSocket;
 private PrintWriter netOut;
 private BufferedReader netIn;
+private int storyChapter = 1;
+private int storyUnlockedChapter = 1;
 // Root CardLayout to switch cleanly between Main Home Page and Battle Arena
 private CardLayout rootLayout = new CardLayout();
 private JPanel rootContainer = new JPanel(rootLayout);
@@ -769,11 +782,13 @@ home.add(titleBox, BorderLayout.NORTH);
 // Center Mode Selection Grid
 JPanel centerWrap = new JPanel(new GridBagLayout());
 centerWrap.setOpaque(false);
-JPanel btnStack = new JPanel(new GridLayout(5, 1, 0, 14));
+JPanel btnStack = new JPanel(new GridLayout(6, 1, 0, 10));
 btnStack.setOpaque(false);
-btnStack.setPreferredSize(new Dimension(420, 340));
+btnStack.setPreferredSize(new Dimension(420, 390));
 JButton vsComBtn = makeHomeButton("PLAY VS COM (AI)", new Color(39, 174, 96));
 vsComBtn.addActionListener(e -> launchVsCom());
+JButton storyBtn = makeHomeButton("STORY MODE - FRACTURED TIMELINE", new Color(230, 126, 34));
+storyBtn.addActionListener(e -> launchStory());
 JButton local2pBtn = makeHomeButton("LOCAL 2-PLAYER (PASS & PLAY)", new Color(41, 128, 185));
 local2pBtn.addActionListener(e -> launchLocal2P());
 JButton hostBtn = makeHomeButton("ONLINE MULTIPLAYER - HOST GAME", new Color(142, 68, 173));
@@ -785,6 +800,7 @@ deckBtn.addActionListener(e -> {
 savedP1Deck = openDeckBuilderDialog(savedP1Name, savedP1Deck, true);
 });
 btnStack.add(vsComBtn);
+btnStack.add(storyBtn);
 btnStack.add(local2pBtn);
 btnStack.add(hostBtn);
 btnStack.add(joinBtn);
@@ -1078,6 +1094,74 @@ savedP1Deck = promptDeckSelection(savedP1Name, savedP1Deck, true);
 savedP2Deck = (comDifficulty == Difficulty.HARD) ? buildHardComDeck() : buildDefaultDeck();
 startOfflineMatch();
 }
+private void launchStory() {
+currentMode = Mode.STORY;
+savedP1Name = accountProfile.username;
+savedP1Deck = promptDeckSelection(savedP1Name, savedP1Deck, true);
+
+String[] chapterNames = {
+"1. The Fracture Keeper",
+"2. Venom at the Frontier",
+"3. The Echo Knight",
+"4. Shadow of the Void",
+"5. Omega Chronarch"
+};
+StringList choices = new StringList();
+for (int i = 0; i < storyUnlockedChapter; i++) choices.add(chapterNames[i]);
+int pick = JOptionPane.showOptionDialog(this,
+"Choose a chapter (1-" + storyUnlockedChapter + " unlocked):",
+"ChronoClash Story",
+JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, choices.toObjArray(), choices.get(storyUnlockedChapter - 1));
+if (pick == -1) return;
+storyChapter = pick + 1;
+startStoryChapter();
+}
+private void startStoryChapter() {
+switch (storyChapter) {
+case 1:
+comDifficulty = Difficulty.NORMAL;
+savedP2Name = "The Fracture Keeper";
+savedP2Deck = buildStoryDeck(0, 2, 3, 5, 7, 8, 9, 10, 15, 18);
+JOptionPane.showMessageDialog(this,
+"CHAPTER I\n\nThe timestream is breaking. Defeat the Fracture Keeper and recover the first Chrono Shard.",
+"Story: The Fracture", JOptionPane.INFORMATION_MESSAGE);
+break;
+case 2:
+comDifficulty = Difficulty.NORMAL;
+savedP2Name = "Venom General";
+savedP2Deck = buildStoryDeck(1, 4, 6, 11, 12, 16, 17, 19, 20, 21);
+JOptionPane.showMessageDialog(this,
+"CHAPTER II\n\nA poisoned legion guards the Frontier. Break through its venomous ranks.",
+"Story: Venom Frontier", JOptionPane.INFORMATION_MESSAGE);
+break;
+case 3:
+comDifficulty = Difficulty.HARD;
+savedP2Name = "The Echo Knight";
+savedP2Deck = buildStoryDeck(2, 3, 7, 8, 10, 11, 13, 15, 18, 21);
+JOptionPane.showMessageDialog(this,
+"CHAPTER III\n\nAn echo of every defeated rival stands behind the Echo Knight. Survive and strike back.",
+"Story: Echo Knight", JOptionPane.INFORMATION_MESSAGE);
+break;
+case 4:
+comDifficulty = Difficulty.HARD;
+savedP2Name = "Void Harbinger";
+savedP2Deck = buildStoryDeck(10, 13, 14, 16, 18, 19, 20, 21, 22, 23);
+JOptionPane.showMessageDialog(this,
+"CHAPTER IV\n\nThe Void Harbinger is warping the final Chrono Shard. Stop it before history collapses.",
+"Story: Shadow of the Void", JOptionPane.INFORMATION_MESSAGE);
+break;
+default:
+storyChapter = 5;
+comDifficulty = Difficulty.HARD;
+savedP2Name = "Omega Chronarch";
+savedP2Deck = buildStoryDeck(18, 19, 20, 21, 22, 23, 15, 16, 13, 10);
+JOptionPane.showMessageDialog(this,
+"FINAL CHAPTER\n\nFace the Omega Chronarch and restore the timeline.",
+"Story: Omega Chronarch", JOptionPane.WARNING_MESSAGE);
+break;
+}
+startOfflineMatch();
+}
 private void launchLocal2P() {
 currentMode = Mode.LOCAL_2P;
 savedP1Name = accountProfile.username;
@@ -1311,7 +1395,7 @@ if (currentMode == Mode.ONLINE_HOST && netOut != null) {
 netOut.println("STATE:" + engine.serializeState(1));
 }
 if (ok && !engine.isGameOver()) {
-if (currentMode == Mode.VS_COM && engine.activeIdx == 1) {
+if ((currentMode == Mode.VS_COM || currentMode == Mode.STORY) && engine.activeIdx == 1) {
 endTurnBtn.setEnabled(false);
 javax.swing.Timer aiTimer = new javax.swing.Timer(650, e -> runComTurn());
 aiTimer.setRepeats(false);
@@ -1762,6 +1846,50 @@ JOptionPane.showMessageDialog(this, "Match result was recorded, but account prog
 "Account Refresh Failed", JOptionPane.ERROR_MESSAGE);
 }
 }
+}
+if (currentMode == Mode.STORY) {
+boolean won = winner.equals(savedP1Name);
+if (won && storyChapter < 5 && storyUnlockedChapter <= storyChapter) {
+storyUnlockedChapter = storyChapter + 1;
+}
+if (won && storyChapter == 5) {
+StringList finalOpts = new StringList();
+Collections.addAll(finalOpts, "Replay Final Chapter", "Return to Home Page", "Exit");
+int choice = JOptionPane.showOptionDialog(this,
+    "TIMELINE RESTORED!\n\nYou defeated the Omega Chronarch and completed the story.",
+    "Story Complete", JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE,
+    null, finalOpts.toObjArray(), finalOpts.get(0));
+if (choice == 0) startStoryChapter();
+else if (choice == 1) goToHomePage();
+else System.exit(0);
+return;
+}
+if (won) {
+StringList nextOpts = new StringList();
+Collections.addAll(nextOpts, "Next Chapter", "Replay This Chapter", "Return to Home Page", "Exit");
+int choice = JOptionPane.showOptionDialog(this,
+    "CHAPTER " + storyChapter + " COMPLETE!\n\nWinner: " + winner,
+    "Victory", JOptionPane.DEFAULT_OPTION, JOptionPane.INFORMATION_MESSAGE,
+    null, nextOpts.toObjArray(), nextOpts.get(0));
+if (choice == 0) {
+    storyChapter++;
+    startStoryChapter();
+} else if (choice == 1) startStoryChapter();
+else if (choice == 2) goToHomePage();
+else System.exit(0);
+return;
+}
+StringList retryOpts = new StringList();
+Collections.addAll(retryOpts, "Retry Chapter", "Choose Another Unlocked Chapter", "Return to Home Page", "Exit");
+int choice = JOptionPane.showOptionDialog(this,
+"CHAPTER " + storyChapter + " FAILED!\n\nWinner: " + winner,
+"Defeat", JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE,
+null, retryOpts.toObjArray(), retryOpts.get(0));
+if (choice == 0) startStoryChapter();
+else if (choice == 1) launchStory();
+else if (choice == 2) goToHomePage();
+else System.exit(0);
+return;
 }
 StringList endOpts = new StringList();
 Collections.addAll(endOpts, "Rematch", "Return to Home Page", "Exit");
