@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Properties;
 
 final class AccountClient {
+    static final int DECK_SLOT_COUNT = 5;
     private final URI baseUri;
     private final HttpClient httpClient;
     private String token;
@@ -68,15 +69,32 @@ final class AccountClient {
         if (!rawDeck.isEmpty()) {
             for (String card : rawDeck.split(",", -1)) cards.add(card);
         }
+        List<List<String>> deckSlots = new ArrayList<>();
+        for (int slot = 1; slot <= DECK_SLOT_COUNT; slot++) {
+            String rawSlot = properties.getProperty("deckSlot" + slot, "");
+            List<String> slotCards = new ArrayList<>();
+            if (!rawSlot.isEmpty()) {
+                for (String card : rawSlot.split(",", -1)) slotCards.add(card);
+            }
+            deckSlots.add(slotCards);
+        }
         return new Profile(username,
             Integer.parseInt(properties.getProperty("wins")),
             Integer.parseInt(properties.getProperty("losses")),
-            cards);
+            cards, deckSlots);
     }
 
     synchronized void saveDeck(List<String> cardNames) throws Exception {
         if (cardNames.size() != 40) throw new IllegalArgumentException("A saved deck must contain 40 cards.");
         send("/api/deck", "cards=" + formValue(String.join(",", cardNames)), true);
+    }
+
+    synchronized void saveDeckSlot(int slot, List<String> cardNames) throws Exception {
+        if (slot < 1 || slot > DECK_SLOT_COUNT) {
+            throw new IllegalArgumentException("Deck slot must be from 1 to " + DECK_SLOT_COUNT + ".");
+        }
+        if (cardNames.size() != 40) throw new IllegalArgumentException("A saved deck must contain 40 cards.");
+        send("/api/deck-slot", "slot=" + slot + "&cards=" + formValue(String.join(",", cardNames)), true);
     }
 
     synchronized void recordResult(boolean won) throws Exception {
@@ -148,12 +166,14 @@ final class AccountClient {
         final int wins;
         final int losses;
         final List<String> deck;
+        final List<List<String>> deckSlots;
 
-        Profile(String username, int wins, int losses, List<String> deck) {
+        Profile(String username, int wins, int losses, List<String> deck, List<List<String>> deckSlots) {
             this.username = username;
             this.wins = wins;
             this.losses = losses;
             this.deck = deck;
+            this.deckSlots = deckSlots;
         }
     }
 

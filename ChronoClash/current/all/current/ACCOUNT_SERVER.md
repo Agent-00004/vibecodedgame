@@ -56,7 +56,8 @@ The game rejects non-HTTPS account URLs unless the hostname is `localhost`,
 `127.0.0.1`, or `::1`. No password or account data is written to the game
 client's local files.
 
-New accounts start with a 40-card deck. Confirming a custom account deck saves
-it to the service; wins and losses are recorded when a match ends. The current
-progress counter includes matches played against the computer, local pass-and-
-play, or online opponents.
+New accounts start with a 40-card deck and five account-synced deck slots. The
+Deck Builder can load and save each slot, and includes a starter deck for every
+set. Confirming a custom account deck saves it as the active account deck; wins
+and losses are recorded when a match ends. The current progress counter includes
+matches played against the computer, local pass-and-play, or online opponents.

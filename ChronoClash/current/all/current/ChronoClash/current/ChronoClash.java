@@ -15,6 +15,7 @@ import java.util.*;
 public class ChronoClash extends JFrame {
 
     // ==================== EXPANDED GAME CONSTANTS ====================
+    static final String VERSION = "1.1.0";
     static final int MAX_HP = 40;
     static final int MAX_MANA = 10;
     static final int MAX_BOARD = 6;
@@ -75,8 +76,81 @@ public class ChronoClash extends JFrame {
 
     // ==================== MODELS ====================
     enum CardType { CREATURE, SPELL }
+    enum CardSet { CORE, RIFTBORN, CLOCKWORK, LAST_HOUR }
+    enum SpellEffect { DIRECT_DAMAGE, HEAL, AREA_DAMAGE }
     enum Ability { NONE, TAUNT, RUSH, LIFESTEAL, POISON }
+    enum Rarity { COMMON, UNCOMMON, RARE, EPIC, MYTHIC }
     enum Difficulty { EASY, NORMAL, HARD }
+
+    static Color getRarityColor(Rarity rarity) {
+        switch (rarity) {
+            case UNCOMMON: return new Color(46, 204, 113);
+            case RARE: return new Color(52, 152, 219);
+            case EPIC: return new Color(187, 143, 206);
+            case MYTHIC: return new Color(241, 196, 15);
+            default: return new Color(210, 210, 210);
+        }
+    }
+
+    static class RarityIcon implements Icon {
+        private final Rarity rarity;
+
+        RarityIcon(Rarity rarity) {
+            this.rarity = rarity;
+        }
+
+        @Override
+        public int getIconWidth() { return 18; }
+
+        @Override
+        public int getIconHeight() { return 18; }
+
+        @Override
+        public void paintIcon(Component component, Graphics graphics, int x, int y) {
+            Graphics2D g2 = (Graphics2D) graphics.create();
+            g2.translate(x, y);
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(getRarityColor(rarity));
+            switch (rarity) {
+                case UNCOMMON:
+                    g2.fillRoundRect(3, 3, 12, 12, 3, 3);
+                    g2.setColor(new Color(18, 22, 30));
+                    g2.fillRect(6, 6, 6, 6);
+                    g2.fillOval(8, 8, 2, 2);
+                    break;
+                case RARE:
+                    g2.fillPolygon(new int[] {9, 16, 9, 2}, new int[] {1, 9, 17, 9}, 4);
+                    g2.setColor(new Color(18, 22, 30));
+                    g2.fillPolygon(new int[] {9, 5, 9, 13}, new int[] {5, 9, 13, 9}, 4);
+                    break;
+                case EPIC:
+                    g2.fillPolygon(new int[] {9, 1, 17, 14, 4}, new int[] {1, 6, 6, 17, 17}, 5);
+                    g2.setColor(new Color(18, 22, 30));
+                    g2.fillOval(7, 7, 4, 4);
+                    break;
+                case MYTHIC:
+                    Polygon star = new Polygon();
+                    for (int i = 0; i < 10; i++) {
+                        double angle = -Math.PI / 2 + i * Math.PI / 5;
+                        int radius = i % 2 == 0 ? 8 : 4;
+                        star.addPoint(9 + (int) (Math.cos(angle) * radius),
+                            9 + (int) (Math.sin(angle) * radius));
+                    }
+                    g2.fillPolygon(star);
+                    g2.setColor(new Color(18, 22, 30));
+                    g2.fillOval(7, 7, 4, 4);
+                    break;
+                default:
+                    g2.fillOval(2, 2, 14, 14);
+                    g2.setColor(new Color(18, 22, 30));
+                    g2.fillOval(6, 6, 6, 6);
+                    g2.setColor(getRarityColor(rarity));
+                    g2.fillOval(8, 8, 2, 2);
+                    break;
+            }
+            g2.dispose();
+        }
+    }
 
     static String getAbilityDefinition(Ability ability) {
         switch (ability) {
@@ -96,7 +170,10 @@ public class ChronoClash extends JFrame {
     static class Card implements Serializable {
         final String name;
         final CardType type;
-        final Ability ability;
+        final CardSet set;
+        final SpellEffect spellEffect;
+        final EnumSet<Ability> abilities;
+        final Rarity rarity;
         final int cost;
         final int attack;
         int health;
@@ -104,9 +181,24 @@ public class ChronoClash extends JFrame {
         boolean summonedThisTurn;
 
         Card(String name, CardType type, Ability ability, int cost, int attack, int health) {
+            this(name, type, CardSet.CORE, defaultSpellEffect(type, attack), defaultRarity(cost), cost, attack, health, ability);
+        }
+
+        Card(String name, CardType type, CardSet set, SpellEffect spellEffect, Ability ability, int cost, int attack, int health) {
+            this(name, type, set, spellEffect, defaultRarity(cost), cost, attack, health, ability);
+        }
+
+        Card(String name, CardType type, CardSet set, SpellEffect spellEffect, Rarity rarity,
+             int cost, int attack, int health, Ability... abilities) {
             this.name = name;
             this.type = type;
-            this.ability = ability;
+            this.set = set;
+            this.spellEffect = spellEffect;
+            this.abilities = EnumSet.noneOf(Ability.class);
+            for (Ability ability : abilities) {
+                if (ability != Ability.NONE) this.abilities.add(ability);
+            }
+            this.rarity = rarity;
             this.cost = cost;
             this.attack = attack;
             this.health = health;
@@ -114,43 +206,100 @@ public class ChronoClash extends JFrame {
             this.summonedThisTurn = false;
         }
 
+        private static SpellEffect defaultSpellEffect(CardType type, int attack) {
+            if (type != CardType.SPELL) return SpellEffect.DIRECT_DAMAGE;
+            return attack > 0 ? SpellEffect.DIRECT_DAMAGE : SpellEffect.HEAL;
+        }
+
+        private static Rarity defaultRarity(int cost) {
+            if (cost <= 2) return Rarity.COMMON;
+            if (cost <= 4) return Rarity.UNCOMMON;
+            if (cost <= 6) return Rarity.RARE;
+            if (cost <= 8) return Rarity.EPIC;
+            return Rarity.MYTHIC;
+        }
+
+        boolean hasAbility(Ability ability) {
+            return abilities.contains(ability);
+        }
+
+        Ability primaryAbility() {
+            return abilities.isEmpty() ? Ability.NONE : abilities.iterator().next();
+        }
+
+        String getKeywordText() {
+            if (abilities.isEmpty()) return type == CardType.CREATURE ? "CREATURE" : "SPELL";
+            StringBuilder result = new StringBuilder();
+            for (Ability ability : abilities) {
+                if (result.length() > 0) result.append(" + ");
+                result.append(ability);
+            }
+            return result.toString();
+        }
+
         Card copy() {
-            return new Card(name, type, ability, cost, attack, health);
+            return new Card(name, type, set, spellEffect, rarity, cost, attack, health,
+                abilities.toArray(new Ability[0]));
         }
 
         String serialize() {
-            return name + ";" + type + ";" + ability + ";" + cost + ";" + attack + ";" + health + ";" + canAttack + ";" + summonedThisTurn;
+            return name + ";" + type + ";" + getKeywordTextForSerialization() + ";" + cost + ";" + attack + ";" + health
+                + ";" + canAttack + ";" + summonedThisTurn + ";" + set + ";" + spellEffect + ";" + rarity;
+        }
+
+        private String getKeywordTextForSerialization() {
+            if (abilities.isEmpty()) return Ability.NONE.name();
+            StringBuilder result = new StringBuilder();
+            for (Ability ability : abilities) {
+                if (result.length() > 0) result.append("+");
+                result.append(ability.name());
+            }
+            return result.toString();
         }
 
         static Card deserialize(String s) {
             StringList p = StringList.fromSplit(s, ";");
-            Card c = new Card(
-                p.get(0),
-                CardType.valueOf(p.get(1)),
-                Ability.valueOf(p.get(2)),
-                Integer.parseInt(p.get(3)),
-                Integer.parseInt(p.get(4)),
-                Integer.parseInt(p.get(5))
-            );
+            CardType type = CardType.valueOf(p.get(1));
+            int attack = Integer.parseInt(p.get(4));
+            CardSet set = p.size() >= 10 ? CardSet.valueOf(p.get(8)) : CardSet.CORE;
+            SpellEffect effect = p.size() >= 10 ? SpellEffect.valueOf(p.get(9)) : defaultSpellEffect(type, attack);
+            Rarity rarity = p.size() >= 11 ? Rarity.valueOf(p.get(10)) : defaultRarity(Integer.parseInt(p.get(3)));
+            String[] rawAbilities = p.get(2).split("\\+");
+            Ability[] abilities = new Ability[rawAbilities.length];
+            for (int i = 0; i < rawAbilities.length; i++) abilities[i] = Ability.valueOf(rawAbilities[i]);
+            Card c = new Card(p.get(0), type, set, effect, rarity, Integer.parseInt(p.get(3)),
+                attack, Integer.parseInt(p.get(5)), abilities);
             c.canAttack = Boolean.parseBoolean(p.get(6));
             c.summonedThisTurn = Boolean.parseBoolean(p.get(7));
             return c;
+        }
+
+        String getSpellDescription() {
+            switch (spellEffect) {
+                case AREA_DAMAGE:
+                    return "Deals " + attack + " damage to all enemy creatures.";
+                case HEAL:
+                    return "Restores " + health + " HP to your hero (up to " + MAX_HP + ").";
+                default:
+                    return "Deals " + attack + " direct damage to the enemy hero.";
+            }
         }
 
         String buildHoverHtml(String extraNote) {
             StringBuilder sb = new StringBuilder("<html><div style='width:240px; padding:4px; font-family:SansSerif;'>");
             sb.append("<b style='font-size:13px; color:#F1C40F;'>").append(name).append("</b> ");
             sb.append("<span style='color:#5DADE2;'>(").append(cost).append(" Mana)</span><br>");
+            sb.append("<b>Set:</b> ").append(set).append("<br>");
             if (type == CardType.CREATURE) {
                 sb.append("<b>Type:</b> Creature &nbsp;|&nbsp; <b>ATK:</b> ").append(attack).append(" &nbsp;|&nbsp; <b>HP:</b> ").append(health).append("<br><br>");
-                sb.append("<span style='color:#A9DFBF;'>").append(getAbilityDefinition(ability)).append("</span>");
-            } else {
-                sb.append("<b>Type:</b> Instant Spell<br><br>");
-                if (attack > 0) {
-                    sb.append("<span style='color:#F5B7B1;'>SPELL EFFECT: Deals ").append(attack).append(" direct damage to the enemy hero.</span>");
-                } else {
-                    sb.append("<span style='color:#A9DFBF;'>SPELL EFFECT: Restores ").append(health).append(" HP to your hero (up to ").append(MAX_HP).append(").</span>");
+                for (Ability ability : abilities) {
+                    sb.append("<span style='color:#A9DFBF;'>").append(getAbilityDefinition(ability)).append("</span><br>");
                 }
+            } else {
+                sb.append("<b>Type:</b> ").append(spellEffect == SpellEffect.AREA_DAMAGE ? "Area-of-Effect Spell" : "Instant Spell").append("<br><br>");
+                sb.append("<span style='color:")
+                    .append(spellEffect == SpellEffect.HEAL ? "#A9DFBF;" : "#F5B7B1;")
+                    .append("'>SPELL EFFECT: ").append(getSpellDescription()).append("</span>");
             }
             if (extraNote != null && !extraNote.isEmpty()) {
                 sb.append("<br><br><b style='color:#F39C12;'>").append(extraNote).append("</b>");
@@ -191,7 +340,145 @@ public class ChronoClash extends JFrame {
         list.add(new Card("Eternity Colossal", CardType.CREATURE, Ability.TAUNT, 9, 8, 12));
         list.add(new Card("Apocalypse Ray", CardType.SPELL, Ability.NONE, 9, 11, 0));
         list.add(new Card("Omega Singularity", CardType.CREATURE, Ability.RUSH, 10, 12, 12));
+
+        addCreature(list, "Sandglass Scout", CardSet.CORE, Rarity.COMMON, 1, 1, 2, Ability.RUSH);
+        addCreature(list, "Tidewall Defender", CardSet.CORE, Rarity.COMMON, 2, 1, 5, Ability.TAUNT);
+        addSpell(list, "Temporal Spark", CardSet.CORE, Rarity.UNCOMMON, SpellEffect.DIRECT_DAMAGE, 2, 3);
+        addCreature(list, "Dawnfang", CardSet.CORE, Rarity.RARE, 4, 4, 3, Ability.RUSH, Ability.LIFESTEAL);
+        addSpell(list, "Hour of Reckoning", CardSet.CORE, Rarity.EPIC, SpellEffect.AREA_DAMAGE, 6, 2);
+        addCreature(list, "Paradox Sovereign", CardSet.CORE, Rarity.MYTHIC, 9, 9, 9, Ability.TAUNT, Ability.LIFESTEAL);
+
+        // Riftborn Set
+        list.add(new Card("Riftling", CardType.CREATURE, CardSet.RIFTBORN, SpellEffect.DIRECT_DAMAGE, Ability.RUSH, 2, 2, 2));
+        list.add(new Card("Rift Anchor", CardType.CREATURE, CardSet.RIFTBORN, SpellEffect.DIRECT_DAMAGE, Ability.TAUNT, 3, 2, 5));
+        list.add(new Card("Fracture Wave", CardType.SPELL, CardSet.RIFTBORN, SpellEffect.AREA_DAMAGE, Ability.NONE, 3, 1, 0));
+        list.add(new Card("Phase Mend", CardType.SPELL, CardSet.RIFTBORN, SpellEffect.HEAL, Ability.NONE, 3, 0, 5));
+        addCreature(list, "Breach Skulker", CardSet.RIFTBORN, Rarity.COMMON, 1, 2, 1, Ability.RUSH);
+        addCreature(list, "Rift-Touched Hound", CardSet.RIFTBORN, Rarity.COMMON, 2, 2, 3, Ability.POISON);
+        addCreature(list, "Rift Shard", CardSet.RIFTBORN, Rarity.COMMON, 2, 2, 2);
+        addSpell(list, "Unstable Tear", CardSet.RIFTBORN, Rarity.COMMON, SpellEffect.DIRECT_DAMAGE, 2, 2);
+        addCreature(list, "Voidstep Duelist", CardSet.RIFTBORN, Rarity.UNCOMMON, 3, 3, 2, Ability.RUSH, Ability.POISON);
+        addCreature(list, "Riftway Guardian", CardSet.RIFTBORN, Rarity.UNCOMMON, 3, 2, 6, Ability.TAUNT);
+        addSpell(list, "Crack the Veil", CardSet.RIFTBORN, Rarity.UNCOMMON, SpellEffect.AREA_DAMAGE, 4, 1);
+        addSpell(list, "Borrowed Moment", CardSet.RIFTBORN, Rarity.UNCOMMON, SpellEffect.HEAL, 4, 6);
+        addCreature(list, "Phase Stalker", CardSet.RIFTBORN, Rarity.RARE, 4, 4, 3, Ability.RUSH, Ability.LIFESTEAL);
+        addCreature(list, "Rift Colossus", CardSet.RIFTBORN, Rarity.RARE, 5, 4, 8, Ability.TAUNT);
+        addSpell(list, "Shatter Reality", CardSet.RIFTBORN, Rarity.RARE, SpellEffect.AREA_DAMAGE, 5, 2);
+        addSpell(list, "Riftbolt", CardSet.RIFTBORN, Rarity.RARE, SpellEffect.DIRECT_DAMAGE, 5, 7);
+        addCreature(list, "Manyworld Chimera", CardSet.RIFTBORN, Rarity.RARE, 5, 5, 4, Ability.POISON, Ability.LIFESTEAL);
+        addCreature(list, "Reality Leech", CardSet.RIFTBORN, Rarity.EPIC, 6, 5, 6, Ability.LIFESTEAL, Ability.POISON);
+        addSpell(list, "Worldsplitter", CardSet.RIFTBORN, Rarity.EPIC, SpellEffect.AREA_DAMAGE, 7, 3);
+        addCreature(list, "Rift Sovereign", CardSet.RIFTBORN, Rarity.EPIC, 7, 7, 7, Ability.TAUNT, Ability.RUSH);
+        addSpell(list, "Parallax Surge", CardSet.RIFTBORN, Rarity.EPIC, SpellEffect.HEAL, 7, 12);
+        addCreature(list, "The Unmoored", CardSet.RIFTBORN, Rarity.MYTHIC, 10, 10, 10, Ability.POISON, Ability.TAUNT);
+        addSpell(list, "Endless Fracture", CardSet.RIFTBORN, Rarity.MYTHIC, SpellEffect.AREA_DAMAGE, 9, 5);
+        addCreature(list, "Riftbound Colossus", CardSet.RIFTBORN, Rarity.COMMON, 3, 2, 4, Ability.TAUNT, Ability.LIFESTEAL);
+        addCreature(list, "Skewed Chronomancer", CardSet.RIFTBORN, Rarity.UNCOMMON, 4, 3, 4, Ability.RUSH);
+        addSpell(list, "Fold Space", CardSet.RIFTBORN, Rarity.UNCOMMON, SpellEffect.DIRECT_DAMAGE, 3, 4);
+        addCreature(list, "Voidglass Basilisk", CardSet.RIFTBORN, Rarity.RARE, 6, 5, 5, Ability.POISON);
+        addCreature(list, "Riftheart Behemoth", CardSet.RIFTBORN, Rarity.EPIC, 8, 8, 9, Ability.TAUNT, Ability.LIFESTEAL);
+        addSpell(list, "Collapse the Rift", CardSet.RIFTBORN, Rarity.MYTHIC, SpellEffect.AREA_DAMAGE, 10, 6);
+        addCreature(list, "Rift Revenant", CardSet.RIFTBORN, Rarity.COMMON, 2, 1, 3, Ability.LIFESTEAL);
+
+        // Clockwork Set
+        list.add(new Card("Gearwing", CardType.CREATURE, CardSet.CLOCKWORK, SpellEffect.DIRECT_DAMAGE, Ability.LIFESTEAL, 4, 3, 4));
+        list.add(new Card("Clockwork Sentinel", CardType.CREATURE, CardSet.CLOCKWORK, SpellEffect.DIRECT_DAMAGE, Ability.TAUNT, 5, 4, 7));
+        list.add(new Card("Temporal Nova", CardType.SPELL, CardSet.CLOCKWORK, SpellEffect.AREA_DAMAGE, Ability.NONE, 5, 2, 0));
+        list.add(new Card("Rewind", CardType.SPELL, CardSet.CLOCKWORK, SpellEffect.HEAL, Ability.NONE, 5, 0, 8));
+        addCreature(list, "Copper Cogling", CardSet.CLOCKWORK, Rarity.COMMON, 1, 1, 2);
+        addCreature(list, "Springheel Sentry", CardSet.CLOCKWORK, Rarity.COMMON, 2, 2, 2, Ability.RUSH);
+        addSpell(list, "Geargrind", CardSet.CLOCKWORK, Rarity.COMMON, SpellEffect.DIRECT_DAMAGE, 2, 3);
+        addCreature(list, "Brassbound Medic", CardSet.CLOCKWORK, Rarity.UNCOMMON, 3, 2, 4, Ability.LIFESTEAL);
+        addCreature(list, "Ironclad Ticktock", CardSet.CLOCKWORK, Rarity.UNCOMMON, 3, 2, 6, Ability.TAUNT);
+        addSpell(list, "Shrapnel Burst", CardSet.CLOCKWORK, Rarity.UNCOMMON, SpellEffect.AREA_DAMAGE, 4, 1);
+        addSpell(list, "Emergency Repairs", CardSet.CLOCKWORK, Rarity.UNCOMMON, SpellEffect.HEAL, 3, 5);
+        addCreature(list, "Twin-Gear Striker", CardSet.CLOCKWORK, Rarity.RARE, 4, 4, 3, Ability.RUSH, Ability.LIFESTEAL);
+        addCreature(list, "Automaton Enforcer", CardSet.CLOCKWORK, Rarity.RARE, 5, 4, 7, Ability.TAUNT, Ability.POISON);
+        addSpell(list, "Overclock", CardSet.CLOCKWORK, Rarity.RARE, SpellEffect.DIRECT_DAMAGE, 4, 6);
+        addSpell(list, "Gearstorm", CardSet.CLOCKWORK, Rarity.RARE, SpellEffect.AREA_DAMAGE, 6, 2);
+        addCreature(list, "Clockwork Phoenix", CardSet.CLOCKWORK, Rarity.RARE, 6, 6, 4, Ability.RUSH);
+        addCreature(list, "Chrono-Engine", CardSet.CLOCKWORK, Rarity.EPIC, 6, 5, 8, Ability.TAUNT, Ability.LIFESTEAL);
+        addSpell(list, "Perfect Reset", CardSet.CLOCKWORK, Rarity.EPIC, SpellEffect.HEAL, 6, 10);
+        addCreature(list, "Titanium Juggernaut", CardSet.CLOCKWORK, Rarity.EPIC, 7, 7, 8, Ability.TAUNT, Ability.RUSH);
+        addSpell(list, "Factory Catastrophe", CardSet.CLOCKWORK, Rarity.EPIC, SpellEffect.AREA_DAMAGE, 8, 4);
+        addCreature(list, "The Grand Mechanism", CardSet.CLOCKWORK, Rarity.MYTHIC, 10, 9, 12, Ability.TAUNT, Ability.POISON);
+        addSpell(list, "Infinite Assembly", CardSet.CLOCKWORK, Rarity.MYTHIC, SpellEffect.DIRECT_DAMAGE, 9, 12);
+        addCreature(list, "Clockwork Squire", CardSet.CLOCKWORK, Rarity.COMMON, 2, 2, 3);
+        addCreature(list, "Gilded Bulwark", CardSet.CLOCKWORK, Rarity.UNCOMMON, 4, 3, 6, Ability.TAUNT);
+        addSpell(list, "Precision Strike", CardSet.CLOCKWORK, Rarity.UNCOMMON, SpellEffect.DIRECT_DAMAGE, 3, 4);
+        addCreature(list, "Geargrinder Ogre", CardSet.CLOCKWORK, Rarity.RARE, 5, 5, 5, Ability.POISON);
+        addCreature(list, "Clockwork Lifewarden", CardSet.CLOCKWORK, Rarity.RARE, 6, 4, 8, Ability.TAUNT, Ability.LIFESTEAL);
+        addSpell(list, "Clockstopper", CardSet.CLOCKWORK, Rarity.EPIC, SpellEffect.AREA_DAMAGE, 7, 3);
+        addCreature(list, "Aetheric Colossus", CardSet.CLOCKWORK, Rarity.MYTHIC, 9, 9, 10, Ability.RUSH, Ability.LIFESTEAL);
+        addSpell(list, "Rebuild the Age", CardSet.CLOCKWORK, Rarity.COMMON, SpellEffect.HEAL, 2, 4);
+
+        // Last Hour Set
+        list.add(new Card("Doomsday Bell", CardType.SPELL, CardSet.LAST_HOUR, SpellEffect.AREA_DAMAGE, Ability.NONE, 7, 3, 0));
+        list.add(new Card("Hourglass Colossus", CardType.CREATURE, CardSet.LAST_HOUR, SpellEffect.DIRECT_DAMAGE, Ability.RUSH, 7, 7, 6));
+        list.add(new Card("Epoch Dragon", CardType.CREATURE, CardSet.LAST_HOUR, SpellEffect.DIRECT_DAMAGE, Ability.LIFESTEAL, 8, 8, 7));
+        list.add(new Card("Last Light", CardType.SPELL, CardSet.LAST_HOUR, SpellEffect.HEAL, Ability.NONE, 8, 0, 12));
+        addCreature(list, "Ashen Page", CardSet.LAST_HOUR, Rarity.COMMON, 1, 2, 1, Ability.RUSH);
+        addCreature(list, "Duskward Squire", CardSet.LAST_HOUR, Rarity.COMMON, 2, 1, 4, Ability.TAUNT);
+        addSpell(list, "Cinder Shot", CardSet.LAST_HOUR, Rarity.COMMON, SpellEffect.DIRECT_DAMAGE, 2, 3);
+        addSpell(list, "Final Prayer", CardSet.LAST_HOUR, Rarity.UNCOMMON, SpellEffect.HEAL, 3, 5);
+        addCreature(list, "Graveclock Knight", CardSet.LAST_HOUR, Rarity.UNCOMMON, 3, 3, 3, Ability.LIFESTEAL);
+        addCreature(list, "Doomguard", CardSet.LAST_HOUR, Rarity.UNCOMMON, 4, 3, 6, Ability.TAUNT);
+        addSpell(list, "Falling Embers", CardSet.LAST_HOUR, Rarity.UNCOMMON, SpellEffect.AREA_DAMAGE, 4, 1);
+        addCreature(list, "Hour Reaver", CardSet.LAST_HOUR, Rarity.RARE, 4, 5, 3, Ability.RUSH, Ability.POISON);
+        addCreature(list, "Twilight Martyr", CardSet.LAST_HOUR, Rarity.RARE, 5, 4, 6, Ability.TAUNT, Ability.LIFESTEAL);
+        addSpell(list, "Sunset Cataclysm", CardSet.LAST_HOUR, Rarity.RARE, SpellEffect.AREA_DAMAGE, 5, 2);
+        addSpell(list, "Extinguish", CardSet.LAST_HOUR, Rarity.RARE, SpellEffect.DIRECT_DAMAGE, 5, 7);
+        addCreature(list, "Grim Hourglass", CardSet.LAST_HOUR, Rarity.RARE, 6, 5, 7, Ability.TAUNT);
+        addCreature(list, "Deathless Sentinel", CardSet.LAST_HOUR, Rarity.EPIC, 6, 6, 6, Ability.LIFESTEAL, Ability.TAUNT);
+        addSpell(list, "Nightfall", CardSet.LAST_HOUR, Rarity.EPIC, SpellEffect.AREA_DAMAGE, 7, 3);
+        addCreature(list, "The Last Cavalier", CardSet.LAST_HOUR, Rarity.EPIC, 7, 8, 6, Ability.RUSH, Ability.LIFESTEAL);
+        addSpell(list, "Dawn Reborn", CardSet.LAST_HOUR, Rarity.EPIC, SpellEffect.HEAL, 7, 12);
+        addCreature(list, "Endtime Leviathan", CardSet.LAST_HOUR, Rarity.MYTHIC, 10, 10, 11, Ability.TAUNT, Ability.POISON);
+        addSpell(list, "The Final Hour", CardSet.LAST_HOUR, Rarity.MYTHIC, SpellEffect.AREA_DAMAGE, 10, 6);
+        addCreature(list, "Emberling", CardSet.LAST_HOUR, Rarity.COMMON, 2, 2, 2);
+        addCreature(list, "Pale Rider", CardSet.LAST_HOUR, Rarity.UNCOMMON, 4, 4, 4, Ability.RUSH);
+        addSpell(list, "Moment's Mercy", CardSet.LAST_HOUR, Rarity.UNCOMMON, SpellEffect.HEAL, 4, 7);
+        addCreature(list, "Twilight Stalker", CardSet.LAST_HOUR, Rarity.RARE, 5, 5, 5, Ability.POISON, Ability.RUSH);
+        addSpell(list, "Ashen Deluge", CardSet.LAST_HOUR, Rarity.RARE, SpellEffect.AREA_DAMAGE, 6, 2);
+        addCreature(list, "Eternal Watcher", CardSet.LAST_HOUR, Rarity.EPIC, 8, 7, 10, Ability.TAUNT, Ability.LIFESTEAL);
+        addCreature(list, "World's End Dragon", CardSet.LAST_HOUR, Rarity.MYTHIC, 9, 11, 8, Ability.RUSH, Ability.POISON);
+        addSpell(list, "Afterglow", CardSet.LAST_HOUR, Rarity.COMMON, SpellEffect.DIRECT_DAMAGE, 3, 4);
+
+        EnumMap<CardSet, Integer> setCounts = new EnumMap<>(CardSet.class);
+        Set<String> names = new HashSet<>();
+        for (Card card : list) {
+            if (!names.add(card.name)) throw new IllegalStateException("Duplicate card name: " + card.name);
+            setCounts.merge(card.set, 1, Integer::sum);
+        }
+        for (CardSet cardSet : CardSet.values()) {
+            if (setCounts.getOrDefault(cardSet, 0) != 30) {
+                throw new IllegalStateException(cardSet + " must contain exactly 30 cards.");
+            }
+        }
         return list;
+    }
+
+    private static void addCreature(CardList list, String name, CardSet set, Rarity rarity,
+                                    int cost, int attack, int health, Ability... abilities) {
+        list.add(new Card(name, CardType.CREATURE, set, SpellEffect.DIRECT_DAMAGE, rarity,
+            cost, attack, health, abilities));
+    }
+
+    private static void addSpell(CardList list, String name, CardSet set, Rarity rarity,
+                                 SpellEffect effect, int cost, int amount) {
+        int attack = effect == SpellEffect.HEAL ? 0 : amount;
+        int health = effect == SpellEffect.HEAL ? amount : 0;
+        list.add(new Card(name, CardType.SPELL, set, effect, rarity, cost, attack, health));
+    }
+
+    static java.util.List<Integer> getSortedCardIndices(CardList catalog) {
+        java.util.List<Integer> indices = new ArrayList<>();
+        for (int i = 0; i < catalog.size(); i++) indices.add(i);
+        indices.sort(Comparator
+            .comparing((Integer index) -> catalog.get(index).rarity)
+            .thenComparingInt(index -> catalog.get(index).cost)
+            .thenComparing(index -> catalog.get(index).name, String.CASE_INSENSITIVE_ORDER));
+        return indices;
     }
 
     static CardList buildDefaultDeck() {
@@ -207,6 +494,115 @@ public class ChronoClash extends JFrame {
             }
         }
         return deck;
+    }
+
+    static CardList buildSetStarterDeck(CardSet cardSet) {
+        CardList deck = new CardList();
+        int selectedCards = 0;
+        for (Card card : getCardCatalog()) {
+            if (card.set != cardSet || selectedCards >= 10) continue;
+            for (int copy = 0; copy < MAX_COPIES; copy++) deck.add(card.copy());
+            selectedCards++;
+        }
+        if (deck.size() != DECK_SIZE) {
+            throw new IllegalStateException(cardSet + " does not have enough cards for a starter deck.");
+        }
+        return deck;
+    }
+
+    static CardList buildComDeck(Difficulty difficulty, Random random) {
+        CardSet[] sets = CardSet.values();
+        CardSet chosenSet = sets[Math.floorMod(random.nextInt(), sets.length)];
+        if (difficulty == Difficulty.HARD && chosenSet == CardSet.CORE) return buildHardComDeck();
+        return buildBalancedRandomDeck(random, chosenSet);
+    }
+
+    static CardList buildBalancedRandomDeck(Random random) {
+        return buildBalancedRandomDeck(random, null);
+    }
+
+    private static CardList buildBalancedRandomDeck(Random random, CardSet onlySet) {
+        CardList catalog = getCardCatalog();
+        int[] curveSlots = {10, 14, 10, 6};
+        Map<String, Integer> copies = new HashMap<>();
+        CardList deck = new CardList();
+        int spellCount = 0;
+        int creatureCount = 0;
+
+        for (int curve = 0; curve < curveSlots.length; curve++) {
+            for (int slot = 0; slot < curveSlots[curve]; slot++) {
+                CardList candidates = new CardList();
+                for (Card card : catalog) {
+                    if ((onlySet != null && card.set != onlySet) || costCurve(card.cost) != curve) continue;
+                    if (copies.getOrDefault(card.name, 0) >= 3) continue;
+                    if (card.type == CardType.SPELL && spellCount >= 13) continue;
+                    if (card.type == CardType.CREATURE && creatureCount >= 34) continue;
+                    candidates.add(card);
+                }
+                if (candidates.isEmpty()) {
+                    for (Card card : catalog) {
+                        if ((onlySet != null && card.set != onlySet) || copies.getOrDefault(card.name, 0) >= 3) continue;
+                        if (card.type == CardType.SPELL && spellCount >= 13) continue;
+                        if (card.type == CardType.CREATURE && creatureCount >= 34) continue;
+                        candidates.add(card);
+                    }
+                }
+                if (candidates.isEmpty()) throw new IllegalStateException("Could not fill a balanced 40-card deck.");
+
+                candidates.sort((a, b) -> Double.compare(deckCardScore(b), deckCardScore(a)));
+                int shortlistSize = Math.min(12, candidates.size());
+                double totalWeight = 0;
+                double[] weights = new double[shortlistSize];
+                for (int i = 0; i < shortlistSize; i++) {
+                    Card candidate = candidates.get(i);
+                    double weight = (shortlistSize - i) * (candidate.type == CardType.SPELL
+                        ? (spellCount < 9 ? 1.5 : 1.0)
+                        : (spellCount > 11 ? 1.4 : 1.0));
+                    weights[i] = weight;
+                    totalWeight += weight;
+                }
+                double roll = random.nextDouble() * totalWeight;
+                int chosenIndex = 0;
+                while (chosenIndex < shortlistSize - 1 && roll >= weights[chosenIndex]) {
+                    roll -= weights[chosenIndex++];
+                }
+                Card chosen = candidates.get(chosenIndex);
+                deck.add(chosen.copy());
+                copies.merge(chosen.name, 1, Integer::sum);
+                if (chosen.type == CardType.SPELL) spellCount++;
+                else creatureCount++;
+            }
+        }
+        if (deck.size() != DECK_SIZE) throw new IllegalStateException("Balanced deck must contain 40 cards.");
+        Collections.shuffle(deck, random);
+        return deck;
+    }
+
+    private static int costCurve(int cost) {
+        if (cost <= 2) return 0;
+        if (cost <= 4) return 1;
+        if (cost <= 6) return 2;
+        return 3;
+    }
+
+    private static double deckCardScore(Card card) {
+        double score = 6.0 - card.cost * 0.18;
+        if (card.type == CardType.CREATURE) {
+            score += (card.attack + card.health) / (double) Math.max(2, card.cost + 1);
+            if (card.hasAbility(Ability.TAUNT)) score += 1.6;
+            if (card.hasAbility(Ability.RUSH)) score += 1.2;
+            if (card.hasAbility(Ability.LIFESTEAL)) score += 1.0;
+            if (card.hasAbility(Ability.POISON)) score += 1.3;
+        } else if (card.spellEffect == SpellEffect.AREA_DAMAGE) {
+            score += 2.2;
+        } else if (card.spellEffect == SpellEffect.DIRECT_DAMAGE) {
+            score += 1.8;
+        } else {
+            score += Math.min(2.0, card.health / 5.0);
+        }
+        if (card.rarity == Rarity.MYTHIC) score += 0.5;
+        else if (card.rarity == Rarity.EPIC) score += 0.3;
+        return score;
     }
 
     static CardList buildHardComDeck() {
@@ -321,7 +717,14 @@ g2.setColor(new Color(241, 196, 15, 45));
 g2.fillOval(cx - 22, cy - 18, 44, 36);
 }
 if (card.type == CardType.SPELL) {
-if (card.attack > 0) {
+if (card.spellEffect == SpellEffect.AREA_DAMAGE) {
+g2.setColor(new Color(231, 76, 60, 110));
+g2.fillOval(cx - 16, cy - 16, 32, 32);
+g2.setColor(new Color(241, 196, 15, 210));
+g2.setStroke(new BasicStroke(2f));
+g2.drawOval(cx - 19, cy - 19, 38, 38);
+g2.drawOval(cx - 9, cy - 9, 18, 18);
+} else if (card.spellEffect == SpellEffect.DIRECT_DAMAGE) {
 g2.setColor(new Color(231, 76, 60, 180));
 g2.fillOval(cx - 12, cy - 12, 24, 24);
 g2.setColor(new Color(241, 196, 15));
@@ -337,7 +740,7 @@ g2.fillRoundRect(cx - 3, cy - 12, 6, 24, 3, 3);
 g2.fillRoundRect(cx - 12, cy - 3, 24, 6, 3, 3);
 }
 } else {
-switch (card.ability) {
+switch (card.primaryAbility()) {
 case TAUNT: {
 Path2D shield = new Path2D.Double();
 shield.moveTo(cx - 13, cy - 13);
@@ -408,6 +811,7 @@ int maxMana = 0;
 int mana = 0;
 int tempMana = 0;
 CardList deck = new CardList();
+CardList fullDeck = new CardList();
 CardList hand = new CardList();
 CardList board = new CardList();
 CardList discard = new CardList();
@@ -415,7 +819,9 @@ Player(String name, CardList customDeck) {
 this.name = name;
 CardList source = (customDeck != null && customDeck.size() == DECK_SIZE) ? customDeck : buildDefaultDeck();
 for (Card c : source) {
-this.deck.add(c.copy());
+Card copy = c.copy();
+this.deck.add(copy);
+this.fullDeck.add(copy.copy());
 }
 Collections.shuffle(deck);
 for (int i = 0; i < START_HAND; i++) drawCard();
@@ -457,7 +863,7 @@ c.summonedThisTurn = false;
 }
 boolean hasTaunt() {
 for (Card c : board) {
-if (c.ability == Ability.TAUNT) return true;
+if (c.hasAbility(Ability.TAUNT)) return true;
 }
 return false;
 }
@@ -516,15 +922,28 @@ return false;
 me.spendMana(c.cost);
 me.hand.remove(idx);
 c.summonedThisTurn = true;
-c.canAttack = (c.ability == Ability.RUSH);
+c.canAttack = c.hasAbility(Ability.RUSH);
 me.board.add(c);
-recordLog(me.name + " summoned " + c.name + (c.ability != Ability.NONE ? " (" + c.ability + ")" : "") + ".");
+recordLog(me.name + " summoned " + c.name + (!c.abilities.isEmpty() ? " (" + c.getKeywordText() + ")" : "") + ".");
 lastEvent = "SUMMON";
 } else {
 me.spendMana(c.cost);
 me.hand.remove(idx);
 me.discard.add(c);
-if (c.attack > 0) {
+if (c.spellEffect == SpellEffect.AREA_DAMAGE) {
+int defeated = 0;
+for (int target = opp.board.size() - 1; target >= 0; target--) {
+    Card creature = opp.board.get(target);
+    creature.health -= c.attack;
+    if (creature.health <= 0) {
+        opp.board.remove(target);
+        opp.discard.add(creature);
+        defeated++;
+    }
+}
+recordLog(me.name + " cast " + c.name + ", dealing " + c.attack
+    + " damage to all enemy creatures" + (defeated > 0 ? " (" + defeated + " destroyed)" : "") + ".");
+} else if (c.spellEffect == SpellEffect.DIRECT_DAMAGE) {
 opp.hp -= c.attack;
 recordLog(me.name + " cast " + c.name + " dealing " + c.attack + " dmg to " + opp.name + ".");
 } else {
@@ -556,7 +975,7 @@ lastEvent = "ERROR";
 return false;
 }
 if (targetIdx == -1) {
-if (attacker.summonedThisTurn && attacker.ability == Ability.RUSH) {
+if (attacker.summonedThisTurn && attacker.hasAbility(Ability.RUSH)) {
 lastLog = attacker.name + " has Rush and can only attack creatures this turn!";
 lastEvent = "ERROR";
 return false;
@@ -569,7 +988,7 @@ return false;
 opp.hp -= attacker.attack;
 attacker.canAttack = false;
 String msg = attacker.name + " hit " + opp.name + " for " + attacker.attack + " dmg";
-if (attacker.ability == Ability.LIFESTEAL) {
+if (attacker.hasAbility(Ability.LIFESTEAL)) {
 me.hp = Math.min(MAX_HP, me.hp + attacker.attack);
 msg += " (Lifesteal +" + attacker.attack + " HP)";
 }
@@ -578,7 +997,7 @@ lastEvent = "ATTACK";
 return true;
 } else if (targetIdx >= 0 && targetIdx < opp.board.size()) {
 Card defender = opp.board.get(targetIdx);
-if (opp.hasTaunt() && defender.ability != Ability.TAUNT) {
+if (opp.hasTaunt() && !defender.hasAbility(Ability.TAUNT)) {
 lastLog = "You must attack a creature with TAUNT first!";
 lastEvent = "ERROR";
 return false;
@@ -587,15 +1006,15 @@ defender.health -= attacker.attack;
 attacker.health -= defender.attack;
 attacker.canAttack = false;
 String msg = attacker.name + " attacked " + defender.name;
-if (attacker.ability == Ability.LIFESTEAL && attacker.attack > 0) {
+if (attacker.hasAbility(Ability.LIFESTEAL) && attacker.attack > 0) {
 me.hp = Math.min(MAX_HP, me.hp + attacker.attack);
 msg += " (Lifesteal +" + attacker.attack + " HP)";
 }
-if (attacker.ability == Ability.POISON && attacker.attack > 0) {
+if (attacker.hasAbility(Ability.POISON) && attacker.attack > 0) {
 defender.health = 0;
 msg += " (Poison)";
 }
-if (defender.ability == Ability.POISON && defender.attack > 0) {
+if (defender.hasAbility(Ability.POISON) && defender.attack > 0) {
 attacker.health = 0;
 msg += " (Defender Poison)";
 }
@@ -647,6 +1066,8 @@ sb.append(encodeList(opp.board)).append("#");
 sb.append(encodeHistory());
 sb.append("#").append(encodeList(me.discard));
 sb.append("#").append(encodeList(opp.discard));
+sb.append("#").append(encodeList(me.fullDeck));
+sb.append("#").append(encodeList(opp.fullDeck));
 return sb.toString();
 }
 String encodeHistory() {
@@ -680,10 +1101,16 @@ private String savedP1Name = "Player 1";
 private String savedP2Name = "Player 2";
 private CardList savedP1Deck;
 private CardList savedP2Deck;
+private CardList visibleMyFullDeck = new CardList();
+private CardList visibleOppFullDeck = new CardList();
+private String visibleMyDeckOwner = "YOU";
+private String visibleOppDeckOwner = "OPPONENT";
+private JDialog deckListsDialog;
 private final AccountClient accountClient = new AccountClient();
 private AccountClient.Profile accountProfile;
 private JLabel accountStatusLabel;
 private JLabel accountProgressLabel;
+private JDialog keywordReferenceDialog;
 private ServerSocket serverSocket;
 private Socket clientSocket;
 private PrintWriter netOut;
@@ -704,6 +1131,7 @@ private JTextArea battleLogArea = new JTextArea();
 private JButton endTurnBtn = new JButton("END TURN");
 private JButton attackHeroBtn = new JButton("ATTACK ENEMY PLAYER");
 private JButton quitMatchBtn = new JButton("QUIT MATCH");
+private JButton viewDecksBtn = new JButton("VIEW DECKS");
 // Theme Colors
 private final Color BG_DARK = new Color(20, 24, 34);
 private final Color BOARD_BG = new Color(32, 38, 52);
@@ -748,7 +1176,7 @@ JPanel home = new JPanel(new BorderLayout());
 home.setBackground(BG_DARK);
 home.setBorder(new EmptyBorder(30, 40, 30, 40));
 // Title Header
-JPanel titleBox = new JPanel(new GridLayout(4, 1, 0, 8));
+JPanel titleBox = new JPanel(new GridLayout(5, 1, 0, 8));
 titleBox.setOpaque(false);
 JLabel titleLbl = new JLabel("CHRONOCLASH TCG", SwingConstants.CENTER);
 titleLbl.setFont(new Font("SansSerif", Font.BOLD, 44));
@@ -778,6 +1206,16 @@ accountPanel.add(accountStatusLabel);
 accountPanel.add(accountProgressLabel);
 accountPanel.add(signOutButton);
 titleBox.add(accountPanel);
+JPanel homeInfoPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 12, 0));
+homeInfoPanel.setOpaque(false);
+JLabel versionLabel = new JLabel("Version " + VERSION);
+versionLabel.setForeground(Color.LIGHT_GRAY);
+JButton keywordGuideButton = makeHomeButton("KEYWORD GUIDE", new Color(52, 73, 94));
+keywordGuideButton.setFont(new Font("SansSerif", Font.BOLD, 12));
+keywordGuideButton.addActionListener(e -> showKeywordReference());
+homeInfoPanel.add(versionLabel);
+homeInfoPanel.add(keywordGuideButton);
+titleBox.add(homeInfoPanel);
 home.add(titleBox, BorderLayout.NORTH);
 // Center Mode Selection Grid
 JPanel centerWrap = new JPanel(new GridBagLayout());
@@ -807,12 +1245,53 @@ btnStack.add(joinBtn);
 btnStack.add(deckBtn);
 centerWrap.add(btnStack);
 home.add(centerWrap, BorderLayout.CENTER);
-// Footer Quick Rules
-JLabel footer = new JLabel("Keywords: [TAUNT] Must be attacked first   |   [RUSH] Attacks creatures immediately   |   [LIFESTEAL] Heals hero   |   [POISON] Instant lethal to creatures", SwingConstants.CENTER);
-footer.setForeground(Color.GRAY);
-footer.setFont(new Font("SansSerif", Font.PLAIN, 12));
-home.add(footer, BorderLayout.SOUTH);
 return home;
+}
+
+private void showKeywordReference() {
+if (keywordReferenceDialog == null) {
+keywordReferenceDialog = new JDialog(this, "ChronoClash Keyword Guide", false);
+keywordReferenceDialog.setDefaultCloseOperation(WindowConstants.HIDE_ON_CLOSE);
+keywordReferenceDialog.setSize(520, 390);
+keywordReferenceDialog.setLocationRelativeTo(this);
+keywordReferenceDialog.getContentPane().setBackground(BG_DARK);
+JPanel entries = new JPanel();
+entries.setLayout(new BoxLayout(entries, BoxLayout.Y_AXIS));
+entries.setBackground(BG_DARK);
+entries.setBorder(new EmptyBorder(16, 20, 16, 20));
+addKeywordEntry(entries, "TAUNT", getAbilityDefinition(Ability.TAUNT));
+addKeywordEntry(entries, "RUSH", getAbilityDefinition(Ability.RUSH));
+addKeywordEntry(entries, "LIFESTEAL", getAbilityDefinition(Ability.LIFESTEAL));
+addKeywordEntry(entries, "POISON", getAbilityDefinition(Ability.POISON));
+addKeywordEntry(entries, "AOE", "Deals the listed damage to all enemy creatures.");
+JScrollPane scroll = new JScrollPane(entries);
+scroll.setBorder(null);
+scroll.getVerticalScrollBar().setUnitIncrement(14);
+keywordReferenceDialog.add(scroll, BorderLayout.CENTER);
+JButton closeButton = new JButton("CLOSE");
+styleActionButton(closeButton, new Color(52, 73, 94), 12);
+closeButton.addActionListener(e -> keywordReferenceDialog.setVisible(false));
+JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+footer.setBackground(BG_DARK);
+footer.add(closeButton);
+keywordReferenceDialog.add(footer, BorderLayout.SOUTH);
+}
+keywordReferenceDialog.setVisible(true);
+keywordReferenceDialog.toFront();
+}
+
+private void addKeywordEntry(JPanel entries, String keyword, String definition) {
+JLabel name = new JLabel(keyword);
+name.setForeground(GOLD);
+name.setFont(new Font("SansSerif", Font.BOLD, 15));
+name.setAlignmentX(Component.LEFT_ALIGNMENT);
+JLabel description = new JLabel("<html><div style='width:440px; color:#FFFFFF;'>"
+    + definition + "</div></html>");
+description.setFont(new Font("SansSerif", Font.PLAIN, 13));
+description.setBorder(new EmptyBorder(3, 0, 12, 0));
+description.setAlignmentX(Component.LEFT_ALIGNMENT);
+entries.add(name);
+entries.add(description);
 }
 private void authenticateUser() {
 while (!accountClient.isSignedIn()) {
@@ -995,7 +1474,7 @@ bottomBar.setBackground(new Color(18, 22, 30));
 bottomBar.setBorder(new EmptyBorder(8, 15, 8, 15));
 myStatsPanel.setOpaque(false);
 bottomBar.add(myStatsPanel, BorderLayout.NORTH);
-JPanel actionBtns = new JPanel(new GridLayout(1, 3, 10, 0));
+JPanel actionBtns = new JPanel(new GridLayout(1, 4, 10, 0));
 actionBtns.setOpaque(false);
 styleActionButton(attackHeroBtn, new Color(192, 57, 43), 13);
 attackHeroBtn.addActionListener(e -> {
@@ -1023,6 +1502,9 @@ goToHomePage();
 });
 actionBtns.add(attackHeroBtn);
 actionBtns.add(endTurnBtn);
+styleActionButton(viewDecksBtn, new Color(52, 73, 94), 13);
+viewDecksBtn.addActionListener(e -> showDeckLists());
+actionBtns.add(viewDecksBtn);
 actionBtns.add(quitMatchBtn);
 bottomBar.add(actionBtns, BorderLayout.SOUTH);
 battleRoot.add(bottomBar, BorderLayout.SOUTH);
@@ -1091,7 +1573,7 @@ else comDifficulty = Difficulty.NORMAL;
 savedP1Name = accountProfile.username;
 savedP2Name = "ChronoBot (" + comDifficulty + ")";
 savedP1Deck = promptDeckSelection(savedP1Name, savedP1Deck, true);
-savedP2Deck = (comDifficulty == Difficulty.HARD) ? buildHardComDeck() : buildDefaultDeck();
+savedP2Deck = buildComDeck(comDifficulty, new Random());
 startOfflineMatch();
 }
 private void launchStory() {
@@ -1216,7 +1698,7 @@ return (currentDeck != null && currentDeck.size() == DECK_SIZE) ? currentDeck : 
 }
 private CardList openDeckBuilderDialog(String playerName, CardList initialDeck, boolean saveToAccount) {
 JDialog dialog = new JDialog(this, "Deck Builder - " + playerName + " (Select 40 Cards, Max 4 per Card)", true);
-dialog.setSize(900, 640);
+dialog.setSize(1120, 720);
 dialog.setLocationRelativeTo(this);
 dialog.setLayout(new BorderLayout(10, 10));
 dialog.getContentPane().setBackground(BG_DARK);
@@ -1244,40 +1726,95 @@ styleActionButton(saveFileBtn, new Color(41, 128, 185), 13);
 JButton saveAccountBtn = new JButton("Save to Account");
 styleActionButton(saveAccountBtn, new Color(39, 174, 96), 13);
 saveAccountBtn.setVisible(saveToAccount);
+LabelList countLabels = new LabelList();
+for (int i = 0; i < catalog.size(); i++) countLabels.add(null);
+java.util.List<Integer> sortedCardIndices = getSortedCardIndices(catalog);
+JTextArea deckListArea = new JTextArea();
+deckListArea.setEditable(false);
+deckListArea.setFocusable(false);
+deckListArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+deckListArea.setForeground(Color.WHITE);
+deckListArea.setBackground(new Color(25, 30, 42));
+deckListArea.setBorder(new EmptyBorder(8, 8, 8, 8));
+JButton saveSlotButton = new JButton("Save to Slot");
 Runnable updateHeader = () -> {
 int total = counts.sum();
-headerLbl.setText(playerName + "'s Deck: " + total + " / " + DECK_SIZE + " Cards (Max " + MAX_COPIES + " copies per card)");
+headerLbl.setText(playerName + "'s Deck: " + total + " / " + DECK_SIZE
+    + " Cards (Max " + MAX_COPIES + " copies per card)");
 confirmBtn.setEnabled(total == DECK_SIZE);
 saveFileBtn.setEnabled(total == DECK_SIZE);
 saveAccountBtn.setEnabled(total == DECK_SIZE);
+saveSlotButton.setEnabled(saveToAccount && total == DECK_SIZE);
+StringBuilder deckSummary = new StringBuilder();
+for (int index : sortedCardIndices) {
+int copies = counts.getInt(index);
+if (copies > 0) {
+Card card = catalog.get(index);
+deckSummary.append(String.format("%dx  %s (%d)%n", copies, card.name, card.cost));
+}
+}
+if (deckSummary.length() == 0) deckSummary.append("No cards selected yet.");
+deckListArea.setText(deckSummary.toString());
+deckListArea.setCaretPosition(0);
 };
-updateHeader.run();
-JPanel grid = new JPanel(new GridLayout(0, 2, 8, 8));
-grid.setBackground(BG_DARK);
-grid.setBorder(new EmptyBorder(10, 10, 10, 10));
-LabelList countLabels = new LabelList();
+java.util.function.Consumer<CardList> loadDeckIntoBuilder = deck -> {
+counts.fillZeros(catalog.size());
+for (Card card : deck) {
 for (int i = 0; i < catalog.size(); i++) {
+if (catalog.get(i).name.equals(card.name) && counts.getInt(i) < MAX_COPIES) {
+counts.setInt(i, counts.getInt(i) + 1);
+break;
+}
+}
+}
+for (int i = 0; i < countLabels.size(); i++) {
+countLabels.get(i).setText(counts.getInt(i) + "/" + MAX_COPIES);
+}
+updateHeader.run();
+};
+JTabbedPane setTabs = new JTabbedPane();
+setTabs.setBackground(BG_DARK);
+setTabs.setForeground(Color.WHITE);
+setTabs.setFont(new Font("SansSerif", Font.BOLD, 13));
+setTabs.setOpaque(true);
+java.util.List<JButton> tabButtons = new ArrayList<>();
+for (CardSet cardSet : CardSet.values()) {
+JPanel setPanel = new JPanel(new BorderLayout(6, 6));
+setPanel.setBackground(BG_DARK);
+JButton starterDeckButton = new JButton("Use " + cardSet.toString().replace('_', ' ') + " Starter Deck");
+styleActionButton(starterDeckButton, new Color(52, 73, 94), 12);
+starterDeckButton.addActionListener(e -> loadDeckIntoBuilder.accept(buildSetStarterDeck(cardSet)));
+setPanel.add(starterDeckButton, BorderLayout.NORTH);
+JPanel setGrid = new JPanel(new GridLayout(0, 2, 8, 8));
+setGrid.setBackground(BG_DARK);
+setGrid.setBorder(new EmptyBorder(8, 8, 8, 8));
+for (int i : sortedCardIndices) {
+if (catalog.get(i).set != cardSet) continue;
 final int cardIdx = i;
 Card c = catalog.get(i);
 JPanel row = new JPanel(new BorderLayout(8, 0));
 row.setBackground(c.type == CardType.CREATURE ? CARD_CREATURE : CARD_SPELL);
 row.setBorder(BorderFactory.createCompoundBorder(
-BorderFactory.createLineBorder(c.cost >= 7 ? GOLD : Color.GRAY, 1),
+BorderFactory.createLineBorder(getRarityColor(c.rarity), 1),
 new EmptyBorder(6, 10, 6, 10)));
 row.setToolTipText(c.buildHoverHtml(""));
-String abilTag = (c.ability != Ability.NONE) ? " (" + c.ability + ")" : "";
+String abilTag = !c.abilities.isEmpty() ? " (" + c.getKeywordText() + ")" : "";
 String stats = (c.type == CardType.CREATURE)
 ? String.format("(%d Mana) %s (%d/%d)%s", c.cost, c.name, c.attack, c.health, abilTag)
-: String.format("(%d Mana) %s (%s)", c.cost, c.name, c.attack > 0 ? "Deal " + c.attack : "Heal " + c.health);
+: String.format("(%d Mana) %s (%s)", c.cost, c.name,
+    c.spellEffect == SpellEffect.AREA_DAMAGE ? "AOE - " + c.attack + " Damage" : c.getSpellDescription());
 JLabel infoLbl = new JLabel(stats);
-infoLbl.setForeground(c.cost >= 7 ? GOLD : Color.WHITE);
+infoLbl.setForeground(Color.WHITE);
 infoLbl.setFont(new Font("SansSerif", Font.BOLD, 12));
+JLabel rarityBadge = new JLabel(new RarityIcon(c.rarity));
+rarityBadge.setToolTipText(c.rarity.toString());
+rarityBadge.getAccessibleContext().setAccessibleName(c.rarity.toString() + " rarity");
 JPanel controls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 5, 0));
 controls.setOpaque(false);
 JLabel countLbl = new JLabel(counts.getInt(cardIdx) + "/" + MAX_COPIES);
 countLbl.setForeground(GOLD);
 countLbl.setFont(new Font("SansSerif", Font.BOLD, 13));
-countLabels.add(countLbl);
+countLabels.set(cardIdx, countLbl);
 JButton minusBtn = new JButton("-");
 JButton plusBtn = new JButton("+");
 styleActionButton(minusBtn, new Color(52, 73, 94), 14);
@@ -1306,10 +1843,121 @@ controls.add(countLbl);
 controls.add(plusBtn);
 row.add(infoLbl, BorderLayout.CENTER);
 row.add(controls, BorderLayout.EAST);
-grid.add(row);
+row.add(rarityBadge, BorderLayout.WEST);
+setGrid.add(row);
 }
-JScrollPane scrollPane = new JScrollPane(grid);
-scrollPane.getVerticalScrollBar().setUnitIncrement(16);
+JScrollPane setScrollPane = new JScrollPane(setGrid);
+setScrollPane.getVerticalScrollBar().setUnitIncrement(16);
+setPanel.add(setScrollPane, BorderLayout.CENTER);
+setTabs.addTab(cardSet.toString().replace('_', ' '), setPanel);
+int tabIndex = setTabs.getTabCount() - 1;
+JButton tabButton = new JButton(cardSet.toString().replace('_', ' '));
+tabButton.setUI(new javax.swing.plaf.basic.BasicButtonUI());
+tabButton.setFocusPainted(false);
+tabButton.setBorderPainted(false);
+tabButton.setContentAreaFilled(true);
+tabButton.setOpaque(true);
+tabButton.setMargin(new Insets(8, 14, 8, 14));
+tabButton.addActionListener(e -> setTabs.setSelectedIndex(tabIndex));
+tabButtons.add(tabButton);
+setTabs.setTabComponentAt(tabIndex, tabButton);
+}
+Runnable updateSetTabStyles = () -> {
+int selected = setTabs.getSelectedIndex();
+for (int i = 0; i < tabButtons.size(); i++) {
+JButton tabLabel = tabButtons.get(i);
+if (i == selected) {
+tabLabel.setBackground(GOLD);
+tabLabel.setForeground(new Color(25, 30, 42));
+tabLabel.setBorder(BorderFactory.createMatteBorder(0, 0, 3, 0, new Color(255, 230, 120)));
+} else {
+tabLabel.setBackground(new Color(38, 46, 62));
+tabLabel.setForeground(new Color(230, 235, 245));
+tabLabel.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, new Color(100, 115, 140)));
+}
+}
+};
+setTabs.addChangeListener(e -> updateSetTabStyles.run());
+updateSetTabStyles.run();
+JPanel deckPanel = new JPanel(new BorderLayout(6, 6));
+deckPanel.setBackground(BG_DARK);
+deckPanel.setBorder(BorderFactory.createCompoundBorder(
+    BorderFactory.createLineBorder(new Color(90, 100, 120)),
+    new EmptyBorder(8, 8, 8, 8)));
+JLabel deckPanelTitle = new JLabel("CURRENT DECK LIST", SwingConstants.CENTER);
+deckPanelTitle.setForeground(GOLD);
+deckPanelTitle.setFont(new Font("SansSerif", Font.BOLD, 14));
+deckPanel.add(deckPanelTitle, BorderLayout.NORTH);
+JScrollPane deckListScroll = new JScrollPane(deckListArea);
+deckListScroll.setPreferredSize(new Dimension(260, 400));
+deckPanel.add(deckListScroll, BorderLayout.CENTER);
+JComboBox<String> deckSlotSelector = new JComboBox<>();
+JButton loadSlotButton = new JButton("Load Slot");
+styleActionButton(saveSlotButton, new Color(39, 174, 96), 12);
+styleActionButton(loadSlotButton, new Color(41, 128, 185), 12);
+saveSlotButton.setEnabled(saveToAccount && counts.sum() == DECK_SIZE);
+loadSlotButton.setEnabled(saveToAccount);
+deckSlotSelector.setEnabled(saveToAccount);
+Runnable refreshSlotNames = () -> {
+int selected = deckSlotSelector.getSelectedIndex();
+deckSlotSelector.removeAllItems();
+for (int i = 0; i < AccountClient.DECK_SLOT_COUNT; i++) {
+boolean saved = accountProfile != null && accountProfile.deckSlots.get(i).size() == DECK_SIZE;
+deckSlotSelector.addItem("Slot " + (i + 1) + (saved ? " (saved)" : " (empty)"));
+}
+if (selected >= 0 && selected < deckSlotSelector.getItemCount()) deckSlotSelector.setSelectedIndex(selected);
+};
+refreshSlotNames.run();
+JPanel slotControls = new JPanel(new GridLayout(0, 1, 4, 4));
+slotControls.setOpaque(false);
+slotControls.add(deckSlotSelector);
+slotControls.add(saveSlotButton);
+slotControls.add(loadSlotButton);
+slotControls.setVisible(saveToAccount);
+deckPanel.add(slotControls, BorderLayout.SOUTH);
+saveSlotButton.addActionListener(e -> {
+int selectedSlot = deckSlotSelector.getSelectedIndex();
+if (selectedSlot < 0) return;
+CardList deck = new CardList();
+for (int i = 0; i < catalog.size(); i++) {
+for (int copy = 0; copy < counts.getInt(i); copy++) deck.add(catalog.get(i).copy());
+}
+java.util.List<String> names = new ArrayList<>();
+for (Card card : deck) names.add(card.name);
+try {
+accountClient.saveDeckSlot(selectedSlot + 1, names);
+accountProfile = accountClient.loadProfile();
+refreshSlotNames.run();
+deckSlotSelector.setSelectedIndex(selectedSlot);
+JOptionPane.showMessageDialog(dialog, "Deck saved to Slot " + (selectedSlot + 1) + ".",
+    "Deck Slot Saved", JOptionPane.INFORMATION_MESSAGE);
+} catch (Exception ex) {
+JOptionPane.showMessageDialog(dialog, "Could not save deck slot: " + ex.getMessage(),
+    "Deck Slot Save Failed", JOptionPane.ERROR_MESSAGE);
+}
+});
+loadSlotButton.addActionListener(e -> {
+int selectedSlot = deckSlotSelector.getSelectedIndex();
+if (accountProfile == null || selectedSlot < 0) return;
+java.util.List<String> names = accountProfile.deckSlots.get(selectedSlot);
+if (names.isEmpty()) {
+JOptionPane.showMessageDialog(dialog, "Slot " + (selectedSlot + 1) + " is empty.",
+    "Empty Deck Slot", JOptionPane.INFORMATION_MESSAGE);
+return;
+}
+try {
+loadDeckIntoBuilder.accept(cardListFromNames(names));
+} catch (Exception ex) {
+JOptionPane.showMessageDialog(dialog, "Could not load deck slot: " + ex.getMessage(),
+    "Deck Slot Load Failed", JOptionPane.ERROR_MESSAGE);
+}
+});
+JSplitPane builderSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, setTabs, deckPanel);
+builderSplit.setResizeWeight(0.75);
+builderSplit.setDividerLocation(820);
+builderSplit.setBorder(null);
+builderSplit.setBackground(BG_DARK);
+updateHeader.run();
 JPanel bottomBar = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 10));
 bottomBar.setBackground(new Color(18, 22, 30));
 JButton clearBtn = new JButton("Clear All");
@@ -1321,6 +1969,10 @@ countLabels.get(i).setText("0/" + MAX_COPIES);
 }
 updateHeader.run();
 });
+JButton randomDeckButton = new JButton("Generate Balanced Random Deck");
+styleActionButton(randomDeckButton, new Color(142, 68, 173), 13);
+randomDeckButton.setToolTipText("Builds a varied deck with a balanced mana curve, creatures, spells, and keywords.");
+randomDeckButton.addActionListener(e -> loadDeckIntoBuilder.accept(buildBalancedRandomDeck(new Random())));
 JButton loadBtn = new JButton("Load Saved (.txt)");
 styleActionButton(loadBtn, new Color(41, 128, 185), 13);
 loadBtn.addActionListener(e -> {
@@ -1367,12 +2019,13 @@ if (saveToAccount && !saveAccountDeck(resultDeck, false)) return;
 dialog.dispose();
 });
 bottomBar.add(clearBtn);
+bottomBar.add(randomDeckButton);
 bottomBar.add(loadBtn);
 bottomBar.add(saveFileBtn);
 if (saveToAccount) bottomBar.add(saveAccountBtn);
 bottomBar.add(confirmBtn);
 dialog.add(headerLbl, BorderLayout.NORTH);
-dialog.add(scrollPane, BorderLayout.CENTER);
+dialog.add(builderSplit, BorderLayout.CENTER);
 dialog.add(bottomBar, BorderLayout.SOUTH);
 dialog.setVisible(true);
 if (resultDeck.size() == DECK_SIZE) return resultDeck;
@@ -1468,6 +2121,9 @@ if (comDifficulty == Difficulty.HARD && c.type == CardType.SPELL && c.attack == 
 continue;
 }
 int score = c.cost * 10 + c.attack + c.health;
+if (c.spellEffect == SpellEffect.AREA_DAMAGE) {
+score += Math.min(human.board.size(), c.attack * 2) * 8;
+}
 if (comDifficulty == Difficulty.HARD && c.type == CardType.SPELL && c.attack >= human.hp) {
 score += 500;
 }
@@ -1488,12 +2144,12 @@ if (engine.isGameOver()) break;
 Card attacker = com.board.get(i);
 if (!attacker.canAttack) continue;
 boolean mustHitTaunt = human.hasTaunt();
-boolean rushRestricted = attacker.summonedThisTurn && attacker.ability == Ability.RUSH;
+boolean rushRestricted = attacker.summonedThisTurn && attacker.hasAbility(Ability.RUSH);
 if (comDifficulty == Difficulty.EASY) {
 IntList validTargets = new IntList();
 if (!mustHitTaunt && !rushRestricted) validTargets.add(-1);
 for (int j = 0; j < human.board.size(); j++) {
-if (mustHitTaunt && human.board.get(j).ability != Ability.TAUNT) continue;
+if (mustHitTaunt && !human.board.get(j).hasAbility(Ability.TAUNT)) continue;
 validTargets.add(j);
 }
 if (!validTargets.isEmpty()) {
@@ -1507,10 +2163,10 @@ engine.executeCommand(1, "attack " + i + " -1");
 int target = -1;
 for (int j = 0; j < human.board.size(); j++) {
 Card candidate = human.board.get(j);
-if (mustHitTaunt && candidate.ability != Ability.TAUNT) continue;
-if (target == -1 || candidate.health <= attacker.attack || attacker.ability == Ability.POISON) {
+if (mustHitTaunt && !candidate.hasAbility(Ability.TAUNT)) continue;
+if (target == -1 || candidate.health <= attacker.attack || attacker.hasAbility(Ability.POISON)) {
 target = j;
-if (candidate.health <= attacker.attack || attacker.ability == Ability.POISON) break;
+if (candidate.health <= attacker.attack || attacker.hasAbility(Ability.POISON)) break;
 }
 }
 if (target != -1) {
@@ -1521,7 +2177,7 @@ engine.executeCommand(1, "attack " + i + " " + target);
 int totalReadyFaceDmg = 0;
 if (!mustHitTaunt) {
 for (Card c : com.board) {
-if (c.canAttack && !(c.summonedThisTurn && c.ability == Ability.RUSH)) {
+if (c.canAttack && !(c.summonedThisTurn && c.hasAbility(Ability.RUSH))) {
 totalReadyFaceDmg += c.attack;
 }
 }
@@ -1533,9 +2189,9 @@ int bestTarget = -1;
 int bestTradeScore = -999;
 for (int j = 0; j < human.board.size(); j++) {
 Card cand = human.board.get(j);
-if (mustHitTaunt && cand.ability != Ability.TAUNT) continue;
-boolean killsEnemy = (cand.health <= attacker.attack) || (attacker.ability == Ability.POISON && attacker.attack > 0);
-boolean survives = (attacker.health > cand.attack) && !(cand.ability == Ability.POISON && cand.attack > 0);
+if (mustHitTaunt && !cand.hasAbility(Ability.TAUNT)) continue;
+boolean killsEnemy = (cand.health <= attacker.attack) || (attacker.hasAbility(Ability.POISON) && attacker.attack > 0);
+boolean survives = (attacker.health > cand.attack) && !(cand.hasAbility(Ability.POISON) && cand.attack > 0);
 int tradeScore = 0;
 if (killsEnemy && survives) tradeScore = 100 + cand.attack * 5 + cand.cost * 3;
 else if (killsEnemy && cand.cost >= attacker.cost) tradeScore = 60 + cand.attack * 4;
@@ -1653,6 +2309,11 @@ CardList oppBoard = decodeList(parts.get(9));
 String historyRaw = parts.size() > 10 ? parts.get(10) : "NONE";
 CardList myDiscard = decodeListAt(parts, 11);
 CardList oppDiscard = decodeListAt(parts, 12);
+visibleMyFullDeck = decodeListAt(parts, 13);
+visibleOppFullDeck = decodeListAt(parts, 14);
+visibleMyDeckOwner = myInfo.get(0);
+visibleOppDeckOwner = oppInfo.get(0);
+viewDecksBtn.setEnabled(!visibleMyFullDeck.isEmpty() && !visibleOppFullDeck.isEmpty());
 if (!isMyTurn || isOver || selectedAttackerIdx < 0 || selectedAttackerIdx >= myBoard.size() || !myBoard.get(selectedAttackerIdx).canAttack) {
 selectedAttackerIdx = -1;
 }
@@ -1696,7 +2357,7 @@ myStatsPanel.add(makeDiscardPileButton("YOUR", myDiscard));
 // Check if opponent has Taunt
 boolean oppHasTaunt = false;
 for (Card c : oppBoard) {
-if (c.ability == Ability.TAUNT) {
+if (c.hasAbility(Ability.TAUNT)) {
 oppHasTaunt = true;
 break;
 }
@@ -1706,9 +2367,9 @@ oppBoardPanel.removeAll();
 for (int i = 0; i < oppBoard.size(); i++) {
 final int idx = i;
 Card c = oppBoard.get(i);
-boolean validTarget = isMyTurn && !isOver && selectedAttackerIdx != -1 && (!oppHasTaunt || c.ability == Ability.TAUNT);
+boolean validTarget = isMyTurn && !isOver && selectedAttackerIdx != -1 && (!oppHasTaunt || c.hasAbility(Ability.TAUNT));
 String note = "";
-if (selectedAttackerIdx != -1 && oppHasTaunt && c.ability != Ability.TAUNT) {
+if (selectedAttackerIdx != -1 && oppHasTaunt && !c.hasAbility(Ability.TAUNT)) {
 note = "Blocked by an enemy TAUNT creature!";
 }
 JPanel cardUI = createCardComponent(c, true, false, validTarget, false, note, () -> {
@@ -1766,7 +2427,7 @@ myHandPanel.add(cardUI);
 boolean canHitFace = false;
 if (isMyTurn && !isOver && selectedAttackerIdx != -1 && selectedAttackerIdx < myBoard.size() && !oppHasTaunt) {
 Card sel = myBoard.get(selectedAttackerIdx);
-if (!(sel.summonedThisTurn && sel.ability == Ability.RUSH)) {
+if (!(sel.summonedThisTurn && sel.hasAbility(Ability.RUSH))) {
 canHitFace = true;
 }
 }
@@ -1826,6 +2487,55 @@ dialog.setSize(500, 500);
 dialog.setLocationRelativeTo(this);
 dialog.setVisible(true);
 }
+
+private void showDeckLists() {
+if (visibleMyFullDeck.isEmpty() || visibleOppFullDeck.isEmpty()) {
+JOptionPane.showMessageDialog(this, "Deck lists are not available for this match.",
+    "Deck Lists Unavailable", JOptionPane.INFORMATION_MESSAGE);
+return;
+}
+if (deckListsDialog == null || !deckListsDialog.isDisplayable()) {
+deckListsDialog = new JDialog(this, "Match Deck Lists", false);
+deckListsDialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
+} else {
+deckListsDialog.getContentPane().removeAll();
+}
+JTabbedPane deckTabs = new JTabbedPane();
+deckTabs.addTab("Your Deck", buildDeckListView(visibleMyDeckOwner, visibleMyFullDeck));
+deckTabs.addTab("Opponent's Deck", buildDeckListView(visibleOppDeckOwner, visibleOppFullDeck));
+deckListsDialog.add(deckTabs, BorderLayout.CENTER);
+deckListsDialog.setSize(720, 600);
+deckListsDialog.setLocationRelativeTo(this);
+deckListsDialog.setVisible(true);
+}
+
+private JScrollPane buildDeckListView(String owner, CardList deck) {
+TreeMap<String, Card> cardsByName = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+Map<String, Integer> counts = new HashMap<>();
+for (Card card : deck) {
+cardsByName.put(card.name, card);
+counts.merge(card.name, 1, Integer::sum);
+}
+StringBuilder text = new StringBuilder(owner).append(" - ").append(deck.size()).append(" cards\n\n");
+for (Map.Entry<String, Card> entry : cardsByName.entrySet()) {
+Card card = entry.getValue();
+text.append(String.format("%2dx  %-25s  %d mana  %s%n",
+    counts.get(entry.getKey()), card.name, card.cost,
+    card.type == CardType.CREATURE
+        ? card.attack + "/" + card.health + (card.abilities.isEmpty() ? "" : "  " + card.getKeywordText())
+        : card.getSpellDescription()));
+}
+JTextArea list = new JTextArea(text.toString());
+list.setEditable(false);
+list.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
+list.setForeground(Color.WHITE);
+list.setBackground(new Color(25, 30, 42));
+list.setBorder(new EmptyBorder(12, 14, 12, 14));
+JScrollPane scroll = new JScrollPane(list);
+scroll.getVerticalScrollBar().setUnitIncrement(16);
+return scroll;
+}
+
 private void handleGameOver(String winner) {
 if (!winner.equals("Draw!")) {
 String accountPlayerName = currentMode == Mode.ONLINE_CLIENT ? savedP2Name : savedP1Name;
@@ -1936,7 +2646,8 @@ return lbl;
 }
 private void attachCardInteraction(Component comp, String tooltipHtml, Runnable onLeftClick, Runnable onRightClick) {
 if (comp instanceof JComponent) {
-((JComponent) comp).setToolTipText(tooltipHtml);
+JComponent component = (JComponent) comp;
+if (component.getToolTipText() == null) component.setToolTipText(tooltipHtml);
 }
 if (onLeftClick != null || onRightClick != null) {
 comp.addMouseListener(new MouseAdapter() {
@@ -1973,7 +2684,7 @@ thickness = 3;
 } else if (highlightGreen) {
 borderCol = new Color(46, 204, 113);
 thickness = 3;
-} else if (c.ability == Ability.TAUNT) {
+} else if (c.hasAbility(Ability.TAUNT)) {
 borderCol = new Color(190, 195, 210);
 thickness = 3;
 }
@@ -1999,24 +2710,33 @@ JPanel midWrapper = new JPanel(new BorderLayout());
 midWrapper.setOpaque(false);
 CardArtCanvas artCanvas = new CardArtCanvas(c);
 midWrapper.add(artCanvas, BorderLayout.NORTH);
-JPanel textBox = new JPanel(new GridLayout(c.type == CardType.CREATURE ? 1 : 2, 1));
+JPanel textBox = new JPanel(new GridLayout(c.type == CardType.CREATURE ? 2 : 3, 1));
 textBox.setOpaque(false);
-String abilityText = (c.ability != Ability.NONE) ? "(" + c.ability + ")" : (c.type == CardType.CREATURE ? "CREATURE" : "SPELL");
+String abilityText = c.type == CardType.CREATURE ? c.getKeywordText()
+    : (c.spellEffect == SpellEffect.AREA_DAMAGE ? "AOE" : "SPELL");
 JLabel abilityLbl = new JLabel(abilityText, SwingConstants.CENTER);
 abilityLbl.setFont(new Font("SansSerif", Font.BOLD, 10));
-if (c.ability == Ability.TAUNT) abilityLbl.setForeground(new Color(215, 220, 230));
-else if (c.ability == Ability.RUSH) abilityLbl.setForeground(new Color(241, 196, 15));
-else if (c.ability == Ability.LIFESTEAL) abilityLbl.setForeground(new Color(255, 105, 180));
-else if (c.ability == Ability.POISON) abilityLbl.setForeground(new Color(46, 204, 113));
+if (c.hasAbility(Ability.TAUNT)) abilityLbl.setForeground(new Color(215, 220, 230));
+else if (c.hasAbility(Ability.RUSH)) abilityLbl.setForeground(new Color(241, 196, 15));
+else if (c.hasAbility(Ability.LIFESTEAL)) abilityLbl.setForeground(new Color(255, 105, 180));
+else if (c.hasAbility(Ability.POISON)) abilityLbl.setForeground(new Color(46, 204, 113));
+else if (c.spellEffect == SpellEffect.AREA_DAMAGE) abilityLbl.setForeground(new Color(241, 196, 15));
 else abilityLbl.setForeground(Color.LIGHT_GRAY);
 textBox.add(abilityLbl);
 if (c.type == CardType.SPELL) {
-String effectText = c.attack > 0 ? "Deal " + c.attack + " Dmg" : "Heal " + c.health + " HP";
+String effectText;
+if (c.spellEffect == SpellEffect.AREA_DAMAGE) effectText = c.attack + " DAMAGE";
+else if (c.spellEffect == SpellEffect.HEAL) effectText = "Heal " + c.health + " HP";
+else effectText = "Deal " + c.attack + " Dmg";
 JLabel effectLbl = new JLabel(effectText, SwingConstants.CENTER);
 effectLbl.setForeground(Color.WHITE);
 effectLbl.setFont(new Font("SansSerif", Font.PLAIN, 10));
 textBox.add(effectLbl);
 }
+JLabel rarityLbl = new JLabel(new RarityIcon(c.rarity), SwingConstants.CENTER);
+rarityLbl.setToolTipText(c.rarity.toString());
+rarityLbl.getAccessibleContext().setAccessibleName(c.rarity.toString() + " rarity");
+textBox.add(rarityLbl);
 midWrapper.add(textBox, BorderLayout.CENTER);
 p.add(midWrapper, BorderLayout.CENTER);
 // Bottom: Attack & Health

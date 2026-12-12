@@ -37,6 +37,7 @@ import java.util.concurrent.Executors;
 public final class AccountServer {
     private static final int PASSWORD_ITERATIONS = 210_000;
     private static final int MAX_REQUEST_BYTES = 16_384;
+    private static final int DECK_SLOT_COUNT = 5;
     private static final long SESSION_LIFETIME_MILLIS = 12L * 60 * 60 * 1000;
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final List<String> CARD_NAMES = cardNames();
@@ -154,6 +155,9 @@ public final class AccountServer {
                 case "/api/deck":
                     saveDeck(exchange, form);
                     break;
+                case "/api/deck-slot":
+                    saveDeckSlot(exchange, form);
+                    break;
                 case "/api/result":
                     recordResult(exchange, form);
                     break;
@@ -180,7 +184,9 @@ public final class AccountServer {
         }
         byte[] salt = new byte[16];
         RANDOM.nextBytes(salt);
-        Account account = new Account(username, salt, hashPassword(password, salt), 0, 0, defaultDeck());
+        List<String> deck = defaultDeck();
+        Account account = new Account(username, salt, hashPassword(password, salt), 0, 0,
+            deck, initialDeckSlots(deck));
         accounts.put(username.toLowerCase(java.util.Locale.ROOT), account);
         try {
             persistAccounts();
@@ -223,6 +229,9 @@ public final class AccountServer {
         result.setProperty("wins", Integer.toString(account.wins));
         result.setProperty("losses", Integer.toString(account.losses));
         result.setProperty("deck", String.join(",", account.deck));
+        for (int i = 0; i < DECK_SLOT_COUNT; i++) {
+            result.setProperty("deckSlot" + (i + 1), String.join(",", account.deckSlots.get(i)));
+        }
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         result.store(output, null);
         send(exchange, 200, output.toString(StandardCharsets.UTF_8));
@@ -237,6 +246,28 @@ public final class AccountServer {
             persistAccounts();
         } catch (IOException e) {
             account.deck = previous;
+            throw e;
+        }
+        send(exchange, 200, "ok");
+    }
+
+    private synchronized void saveDeckSlot(HttpExchange exchange, Map<String, String> form) throws IOException {
+        Account account = authenticatedAccount(exchange);
+        int slot;
+        try {
+            slot = Integer.parseInt(form.get("slot"));
+        } catch (RuntimeException e) {
+            throw new BadRequest("Deck slot must be a number from 1 to " + DECK_SLOT_COUNT + ".");
+        }
+        if (slot < 1 || slot > DECK_SLOT_COUNT) {
+            throw new BadRequest("Deck slot must be a number from 1 to " + DECK_SLOT_COUNT + ".");
+        }
+        List<String> deck = parseDeck(form.get("cards"));
+        List<String> previous = account.deckSlots.set(slot - 1, deck);
+        try {
+            persistAccounts();
+        } catch (IOException e) {
+            account.deckSlots.set(slot - 1, previous);
             throw e;
         }
         send(exchange, 200, "ok");
@@ -377,8 +408,15 @@ public final class AccountServer {
                 int wins = Integer.parseInt(properties.getProperty(prefix + "wins", "0"));
                 int losses = Integer.parseInt(properties.getProperty(prefix + "losses", "0"));
                 List<String> deck = parseDeck(properties.getProperty(prefix + "deck"));
+                List<List<String>> deckSlots = new ArrayList<>();
+                for (int slot = 1; slot <= DECK_SLOT_COUNT; slot++) {
+                    String savedSlot = properties.getProperty(prefix + "deckSlot" + slot);
+                    if (savedSlot == null && slot == 1) deckSlots.add(new ArrayList<>(deck));
+                    else if (savedSlot == null || savedSlot.isEmpty()) deckSlots.add(new ArrayList<>());
+                    else deckSlots.add(parseDeck(savedSlot));
+                }
                 accounts.put(name.toLowerCase(java.util.Locale.ROOT),
-                    new Account(name, salt, hash, wins, losses, deck));
+                    new Account(name, salt, hash, wins, losses, deck, deckSlots));
             } catch (RuntimeException e) {
                 throw new IOException("Invalid account data entry: " + id, e);
             }
@@ -396,6 +434,9 @@ public final class AccountServer {
             properties.setProperty(prefix + "wins", Integer.toString(account.wins));
             properties.setProperty(prefix + "losses", Integer.toString(account.losses));
             properties.setProperty(prefix + "deck", String.join(",", account.deck));
+            for (int i = 0; i < DECK_SLOT_COUNT; i++) {
+                properties.setProperty(prefix + "deckSlot" + (i + 1), String.join(",", account.deckSlots.get(i)));
+            }
         }
         Path parent = dataFile.getParent();
         Files.createDirectories(parent);
@@ -435,15 +476,16 @@ public final class AccountServer {
         return result;
     }
 
+    private static List<List<String>> initialDeckSlots(List<String> deck) {
+        List<List<String>> slots = new ArrayList<>();
+        slots.add(new ArrayList<>(deck));
+        for (int i = 1; i < DECK_SLOT_COUNT; i++) slots.add(new ArrayList<>());
+        return slots;
+    }
+
     private static List<String> cardNames() {
         List<String> names = new ArrayList<>();
-        Collections.addAll(names,
-            "Chrono Imp", "Venom Fang", "Brass Golem", "Rift Hound", "Shadow Viper",
-            "Arcane Bolt", "Time Mend", "Solar Knight", "Aegis Guard", "Vampire Bat",
-            "Storm Wyvern", "Crystal Warden", "Chrono Blast", "Blood Wyvern", "Starfall",
-            "Time Titan", "Dread Stalker", "Vitality Surge", "Chrono Leviathan",
-            "Abyssal Reaper", "Cataclysm", "Eternity Colossal", "Apocalypse Ray",
-            "Omega Singularity");
+        for (ChronoClash.Card card : ChronoClash.getCardCatalog()) names.add(card.name);
         return Collections.unmodifiableList(names);
     }
 
@@ -454,14 +496,17 @@ public final class AccountServer {
         int wins;
         int losses;
         List<String> deck;
+        List<List<String>> deckSlots;
 
-        Account(String username, byte[] salt, byte[] passwordHash, int wins, int losses, List<String> deck) {
+        Account(String username, byte[] salt, byte[] passwordHash, int wins, int losses,
+                List<String> deck, List<List<String>> deckSlots) {
             this.username = username;
             this.salt = salt;
             this.passwordHash = passwordHash;
             this.wins = wins;
             this.losses = losses;
             this.deck = deck;
+            this.deckSlots = deckSlots;
         }
     }
 
