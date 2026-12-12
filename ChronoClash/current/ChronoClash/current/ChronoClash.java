@@ -1,5 +1,7 @@
 package ChronoClash.current;
 
+
+
 import javax.sound.sampled.*;
 import javax.swing.*;
 import javax.swing.border.*;
@@ -677,8 +679,8 @@ private JPanel myHandPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 6))
 private JPanel myStatsPanel = new JPanel(new FlowLayout(FlowLayout.CENTER, 18, 5));
 private JTextArea battleLogArea = new JTextArea();
 private JButton endTurnBtn = new JButton("END TURN");
-private JButton attackHeroBtn = new JButton("ATTACK ENEMY HERO");
-private JButton quitMatchBtn = new JButton("HOME MENU");
+private JButton attackHeroBtn = new JButton("ATTACK ENEMY PLAYER");
+private JButton quitMatchBtn = new JButton("QUIT MATCH");
 // Theme Colors
 private final Color BG_DARK = new Color(20, 24, 34);
 private final Color BOARD_BG = new Color(32, 38, 52);
@@ -767,6 +769,18 @@ b.setBorder(BorderFactory.createLineBorder(GOLD, 1));
 b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 return b;
 }
+private void styleActionButton(JButton button, Color background, int fontSize) {
+button.setUI(new javax.swing.plaf.basic.BasicButtonUI());
+button.setOpaque(true);
+button.setContentAreaFilled(true);
+button.setBackground(background);
+button.setForeground(Color.WHITE);
+button.setFont(new Font("SansSerif", Font.BOLD, fontSize));
+button.setFocusPainted(false);
+button.setBorder(BorderFactory.createCompoundBorder(
+BorderFactory.createLineBorder(new Color(220, 225, 235)),
+new EmptyBorder(8, 12, 8, 12)));
+}
 private void goToHomePage() {
 closeNetwork();
 gameOverShown = false;
@@ -836,14 +850,10 @@ JPanel bottomBar = new JPanel(new BorderLayout());
 bottomBar.setBackground(new Color(18, 22, 30));
 bottomBar.setBorder(new EmptyBorder(8, 15, 8, 15));
 myStatsPanel.setOpaque(false);
-bottomBar.add(myStatsPanel, BorderLayout.WEST);
-JPanel actionBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
+bottomBar.add(myStatsPanel, BorderLayout.NORTH);
+JPanel actionBtns = new JPanel(new GridLayout(1, 3, 10, 0));
 actionBtns.setOpaque(false);
-attackHeroBtn.setBackground(new Color(192, 57, 43));
-attackHeroBtn.setForeground(Color.WHITE);
-attackHeroBtn.setFont(new Font("SansSerif", Font.BOLD, 13));
-attackHeroBtn.setFocusPainted(false);
-attackHeroBtn.setVisible(false);
+styleActionButton(attackHeroBtn, new Color(192, 57, 43), 13);
 attackHeroBtn.addActionListener(e -> {
 if (!isProcessingInput && selectedAttackerIdx != -1) {
 int attacker = selectedAttackerIdx;
@@ -851,20 +861,14 @@ selectedAttackerIdx = -1;
 sendAction("attack " + attacker + " -1");
 }
 });
-endTurnBtn.setBackground(new Color(39, 174, 96));
-endTurnBtn.setForeground(Color.WHITE);
-endTurnBtn.setFont(new Font("SansSerif", Font.BOLD, 14));
-endTurnBtn.setFocusPainted(false);
+styleActionButton(endTurnBtn, new Color(39, 174, 96), 14);
 endTurnBtn.addActionListener(e -> {
 if (!isProcessingInput) {
 selectedAttackerIdx = -1;
 sendAction("end");
 }
 });
-quitMatchBtn.setBackground(new Color(100, 105, 115));
-quitMatchBtn.setForeground(Color.WHITE);
-quitMatchBtn.setFont(new Font("SansSerif", Font.BOLD, 13));
-quitMatchBtn.setFocusPainted(false);
+styleActionButton(quitMatchBtn, new Color(100, 105, 115), 13);
 quitMatchBtn.addActionListener(e -> {
 int confirm = JOptionPane.showConfirmDialog(this,
 "Leave this match and return to the Home Page?",
@@ -876,7 +880,7 @@ goToHomePage();
 actionBtns.add(attackHeroBtn);
 actionBtns.add(endTurnBtn);
 actionBtns.add(quitMatchBtn);
-bottomBar.add(actionBtns, BorderLayout.EAST);
+bottomBar.add(actionBtns, BorderLayout.SOUTH);
 battleRoot.add(bottomBar, BorderLayout.SOUTH);
 return battleRoot;
 }
@@ -1544,7 +1548,7 @@ if (!(sel.summonedThisTurn && sel.ability == Ability.RUSH)) {
 canHitFace = true;
 }
 }
-attackHeroBtn.setVisible(canHitFace);
+attackHeroBtn.setEnabled(canHitFace);
 oppStatsPanel.revalidate(); oppStatsPanel.repaint();
 oppBoardPanel.revalidate(); oppBoardPanel.repaint();
 myBoardPanel.revalidate();  myBoardPanel.repaint();
