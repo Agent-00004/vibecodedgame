@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.net.ConnectException;
 import java.net.HttpURLConnection;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.net.URL;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -54,7 +55,7 @@ public final class AccountServer {
 
     static synchronized void ensureLocalServer(int port) throws IOException {
         if (embeddedServer != null) return;
-        URL healthUrl = new URL("http://127.0.0.1:" + port + "/health");
+        URL healthUrl = URI.create("http://127.0.0.1:" + port + "/health").toURL();
         HttpURLConnection connection = (HttpURLConnection) healthUrl.openConnection();
         connection.setConnectTimeout(300);
         connection.setReadTimeout(300);
