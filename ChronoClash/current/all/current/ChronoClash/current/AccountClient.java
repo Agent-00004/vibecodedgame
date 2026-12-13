@@ -81,7 +81,8 @@ final class AccountClient {
         return new Profile(username,
             Integer.parseInt(properties.getProperty("wins")),
             Integer.parseInt(properties.getProperty("losses")),
-            cards, deckSlots);
+            cards, deckSlots,
+            Integer.parseInt(properties.getProperty("storyUnlockedChapter", "1")));
     }
 
     synchronized void saveDeck(List<String> cardNames) throws Exception {
@@ -99,6 +100,16 @@ final class AccountClient {
 
     synchronized void recordResult(boolean won) throws Exception {
         send("/api/result", "result=" + (won ? "win" : "loss"), true);
+    }
+
+    synchronized void saveStoryProgress(int unlockedChapter) throws Exception {
+        if (unlockedChapter < 1 || unlockedChapter > 16) {
+            throw new IllegalArgumentException("Unlocked story chapter must be from 1 to 16.");
+        }
+        send(
+            "/api/story-progress",
+            "unlockedChapter=" + unlockedChapter,
+            true);
     }
 
     private void authenticate(String path, String username, char[] password) throws Exception {
@@ -165,15 +176,23 @@ final class AccountClient {
         final String username;
         final int wins;
         final int losses;
+        final int storyUnlockedChapter;
         final List<String> deck;
         final List<List<String>> deckSlots;
 
-        Profile(String username, int wins, int losses, List<String> deck, List<List<String>> deckSlots) {
+        Profile(
+            String username,
+            int wins,
+            int losses,
+            List<String> deck,
+            List<List<String>> deckSlots,
+            int storyUnlockedChapter) {
             this.username = username;
             this.wins = wins;
             this.losses = losses;
             this.deck = deck;
             this.deckSlots = deckSlots;
+            this.storyUnlockedChapter = storyUnlockedChapter;
         }
     }
 

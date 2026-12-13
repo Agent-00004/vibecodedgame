@@ -7,6 +7,7 @@ import java.io.*;
 import java.net.*;
 import java.nio.file.*;
 import java.util.*;
+import java.util.prefs.Preferences;
 import javax.sound.sampled.*;
 import javax.swing.*;
 import javax.swing.border.*;
@@ -23,6 +24,8 @@ public class ChronoClash extends JFrame {
   static final int DECK_SIZE = 40;
   static final int MAX_COPIES = 4;
   static final String DECK_FILE = "chronoclash_deck40.txt";
+  private static final Preferences STORY_PREFERENCES =
+      Preferences.userNodeForPackage(ChronoClash.class);
 
   // ==================== STRONGLY-TYPED COLLECTIONS ====================
   static class CardList extends ArrayList<Card> {
@@ -98,13 +101,17 @@ public class ChronoClash extends JFrame {
     CORE,
     RIFTBORN,
     CLOCKWORK,
-    LAST_HOUR
+    LAST_HOUR,
+    ABYSSAL_TIDE,
+    ASTRAL_FORGE
   }
 
   enum SpellEffect {
     DIRECT_DAMAGE,
     HEAL,
-    AREA_DAMAGE
+    AREA_DAMAGE,
+    CREATURE_DAMAGE,
+    CREATURE_HEAL
   }
 
   enum Ability {
@@ -237,6 +244,7 @@ public class ChronoClash extends JFrame {
     final String rival;
     final String description;
     final Difficulty difficulty;
+    final CardSet rewardSet;
     final int[] deckIndices;
 
     StoryBattle(
@@ -246,11 +254,23 @@ public class ChronoClash extends JFrame {
         String description,
         Difficulty difficulty,
         int... deckIndices) {
+      this(world, title, rival, description, difficulty, null, deckIndices);
+    }
+
+    StoryBattle(
+        String world,
+        String title,
+        String rival,
+        String description,
+        Difficulty difficulty,
+        CardSet rewardSet,
+        int... deckIndices) {
       this.world = world;
       this.title = title;
       this.rival = rival;
       this.description = description;
       this.difficulty = difficulty;
+      this.rewardSet = rewardSet;
       this.deckIndices = deckIndices;
     }
   }
@@ -399,7 +419,105 @@ public class ChronoClash extends JFrame {
         15,
         16,
         13,
-        10)
+        10),
+    new StoryBattle(
+        "WORLD IV  |  THE SUNDERED SEA",
+        "The Drowned Crossing",
+        "Tidebound Marauder",
+        "A flooded timeline hides the passage to the sunken empire.",
+        Difficulty.HARD,
+        120,
+        122,
+        124,
+        126,
+        128,
+        130,
+        132,
+        134,
+        136,
+        138),
+    new StoryBattle(
+        "WORLD IV  |  THE SUNDERED SEA",
+        "The Trench Below",
+        "Abyssal Oracle",
+        "The Oracle commands the deep currents and guards the royal trench.",
+        Difficulty.HARD,
+        121,
+        123,
+        125,
+        127,
+        129,
+        131,
+        133,
+        135,
+        137,
+        139),
+    new StoryBattle(
+        "WORLD IV  |  THE SUNDERED SEA",
+        "Sovereign of the Deep",
+        "Tidebound Sovereign",
+        "Defeat the ruler of the drowned empire to claim the Abyssal Tide set.",
+        Difficulty.HARD,
+        CardSet.ABYSSAL_TIDE,
+        140,
+        141,
+        142,
+        143,
+        144,
+        145,
+        146,
+        147,
+        148,
+        149),
+    new StoryBattle(
+        "WORLD V  |  THE STARFORGE",
+        "The Falling Constellation",
+        "Comet Herald",
+        "A constellation has broken loose and is tearing through the sky.",
+        Difficulty.HARD,
+        150,
+        152,
+        154,
+        156,
+        158,
+        160,
+        162,
+        164,
+        166,
+        168),
+    new StoryBattle(
+        "WORLD V  |  THE STARFORGE",
+        "Heart of the Furnace",
+        "Astral Artificer",
+        "Reach the starforge before its unstable core consumes the world.",
+        Difficulty.HARD,
+        151,
+        153,
+        155,
+        157,
+        159,
+        161,
+        163,
+        165,
+        167,
+        169),
+    new StoryBattle(
+        "WORLD V  |  THE STARFORGE",
+        "The Last Architect",
+        "Starforge Architect",
+        "Defeat the Architect and claim the Astral Forge set to mend the heavens.",
+        Difficulty.HARD,
+        CardSet.ASTRAL_FORGE,
+        170,
+        171,
+        172,
+        173,
+        174,
+        175,
+        176,
+        177,
+        178,
+        179)
   };
 
   static class Card implements Serializable {
@@ -411,6 +529,7 @@ public class ChronoClash extends JFrame {
     final Rarity rarity;
     final int cost;
     final int attack;
+    final int maxHealth;
     int health;
     boolean canAttack;
     boolean summonedThisTurn;
@@ -450,6 +569,20 @@ public class ChronoClash extends JFrame {
         int attack,
         int health,
         Ability... abilities) {
+      this(name, type, set, spellEffect, rarity, cost, attack, health, health, abilities);
+    }
+
+    Card(
+        String name,
+        CardType type,
+        CardSet set,
+        SpellEffect spellEffect,
+        Rarity rarity,
+        int cost,
+        int attack,
+        int health,
+        int maxHealth,
+        Ability... abilities) {
       this.name = name;
       this.type = type;
       this.set = set;
@@ -462,6 +595,7 @@ public class ChronoClash extends JFrame {
       this.cost = cost;
       this.attack = attack;
       this.health = health;
+      this.maxHealth = maxHealth;
       this.canAttack = false;
       this.summonedThisTurn = false;
     }
@@ -507,6 +641,7 @@ public class ChronoClash extends JFrame {
           cost,
           attack,
           health,
+          maxHealth,
           abilities.toArray(new Ability[0]));
     }
 
@@ -531,7 +666,9 @@ public class ChronoClash extends JFrame {
           + ";"
           + spellEffect
           + ";"
-          + rarity;
+          + rarity
+          + ";"
+          + maxHealth;
     }
 
     private String getKeywordTextForSerialization() {
@@ -566,6 +703,7 @@ public class ChronoClash extends JFrame {
               Integer.parseInt(p.get(3)),
               attack,
               Integer.parseInt(p.get(5)),
+              p.size() >= 12 ? Integer.parseInt(p.get(11)) : Integer.parseInt(p.get(5)),
               abilities);
       c.canAttack = Boolean.parseBoolean(p.get(6));
       c.summonedThisTurn = Boolean.parseBoolean(p.get(7));
@@ -578,6 +716,10 @@ public class ChronoClash extends JFrame {
           return "Deals " + attack + " damage to all enemy creatures.";
         case HEAL:
           return "Restores " + health + " HP to your hero (up to " + MAX_HP + ").";
+        case CREATURE_DAMAGE:
+          return "Deals " + attack + " damage to a target enemy creature.";
+        case CREATURE_HEAL:
+          return "Restores " + health + " HP to a target friendly creature.";
         default:
           return "Deals " + attack + " direct damage to the enemy hero.";
       }
@@ -606,10 +748,18 @@ public class ChronoClash extends JFrame {
       } else {
         sb.append("<b>Type:</b> ")
             .append(
-                spellEffect == SpellEffect.AREA_DAMAGE ? "Area-of-Effect Spell" : "Instant Spell")
+                spellEffect == SpellEffect.AREA_DAMAGE
+                    ? "Area-of-Effect Spell"
+                    : spellEffect == SpellEffect.CREATURE_DAMAGE
+                            || spellEffect == SpellEffect.CREATURE_HEAL
+                        ? "Targeted Spell"
+                        : "Instant Spell")
             .append("<br><br>");
         sb.append("<span style='color:")
-            .append(spellEffect == SpellEffect.HEAL ? "#A9DFBF;" : "#F5B7B1;")
+            .append(
+                spellEffect == SpellEffect.HEAL || spellEffect == SpellEffect.CREATURE_HEAL
+                    ? "#A9DFBF;"
+                    : "#F5B7B1;")
             .append("'>SPELL EFFECT: ")
             .append(getSpellDescription())
             .append("</span>");
@@ -1122,6 +1272,70 @@ public class ChronoClash extends JFrame {
         Ability.TRAMPLE);
     addSpell(list, "Afterglow", CardSet.LAST_HOUR, Rarity.COMMON, SpellEffect.DIRECT_DAMAGE, 3, 4);
 
+    // Abyssal Tide Set
+    addCreature(list, "Deepcurrent Scout", CardSet.ABYSSAL_TIDE, Rarity.COMMON, 1, 1, 2, Ability.RUSH);
+    addCreature(list, "Coral Bastion", CardSet.ABYSSAL_TIDE, Rarity.COMMON, 2, 1, 5, Ability.TAUNT);
+    addSpell(list, "Undertow Bolt", CardSet.ABYSSAL_TIDE, Rarity.COMMON, SpellEffect.CREATURE_DAMAGE, 2, 1);
+    addSpell(list, "Restore the Reef", CardSet.ABYSSAL_TIDE, Rarity.COMMON, SpellEffect.CREATURE_HEAL, 2, 1);
+    addCreature(list, "Abyssal Marauder", CardSet.ABYSSAL_TIDE, Rarity.COMMON, 2, 3, 2);
+    addCreature(list, "Tidecaller", CardSet.ABYSSAL_TIDE, Rarity.UNCOMMON, 3, 2, 4, Ability.LIFESTEAL);
+    addSpell(list, "Crushing Wave", CardSet.ABYSSAL_TIDE, Rarity.UNCOMMON, SpellEffect.AREA_DAMAGE, 3, 1);
+    addCreature(list, "Saltbound Medic", CardSet.ABYSSAL_TIDE, Rarity.UNCOMMON, 3, 2, 4, Ability.TAUNT);
+    addSpell(list, "Brine Lance", CardSet.ABYSSAL_TIDE, Rarity.UNCOMMON, SpellEffect.CREATURE_DAMAGE, 3, 1);
+    addCreature(list, "Leviathan Guard", CardSet.ABYSSAL_TIDE, Rarity.UNCOMMON, 4, 3, 6, Ability.TAUNT);
+    addSpell(list, "Healing Current", CardSet.ABYSSAL_TIDE, Rarity.UNCOMMON, SpellEffect.CREATURE_HEAL, 3, 1);
+    addCreature(list, "Drowned Corsair", CardSet.ABYSSAL_TIDE, Rarity.RARE, 4, 5, 3, Ability.RUSH);
+    addSpell(list, "Maelstrom", CardSet.ABYSSAL_TIDE, Rarity.RARE, SpellEffect.DIRECT_DAMAGE, 4, 1);
+    addCreature(list, "Pearl Warden", CardSet.ABYSSAL_TIDE, Rarity.RARE, 4, 3, 6, Ability.LIFESTEAL);
+    addSpell(list, "Reef Reclamation", CardSet.ABYSSAL_TIDE, Rarity.RARE, SpellEffect.CREATURE_HEAL, 4, 1);
+    addCreature(list, "Tidal Colossus", CardSet.ABYSSAL_TIDE, Rarity.RARE, 5, 4, 8, Ability.TAUNT);
+    addSpell(list, "Abyss Ray", CardSet.ABYSSAL_TIDE, Rarity.RARE, SpellEffect.DIRECT_DAMAGE, 5, 1);
+    addCreature(list, "Stormfin", CardSet.ABYSSAL_TIDE, Rarity.RARE, 5, 5, 4, Ability.RUSH);
+    addCreature(list, "Deep-Sea Oracle", CardSet.ABYSSAL_TIDE, Rarity.EPIC, 6, 4, 7, Ability.LIFESTEAL);
+    addSpell(list, "Tidal Burst", CardSet.ABYSSAL_TIDE, Rarity.EPIC, SpellEffect.AREA_DAMAGE, 6, 1);
+    addCreature(list, "Queen of the Deep", CardSet.ABYSSAL_TIDE, Rarity.EPIC, 7, 6, 8, Ability.TAUNT, Ability.LIFESTEAL);
+    addSpell(list, "Abyssal Renewal", CardSet.ABYSSAL_TIDE, Rarity.EPIC, SpellEffect.HEAL, 6, 1);
+    addCreature(list, "Trench Stalker", CardSet.ABYSSAL_TIDE, Rarity.COMMON, 2, 2, 3, Ability.POISON);
+    addSpell(list, "Current Splitter", CardSet.ABYSSAL_TIDE, Rarity.UNCOMMON, SpellEffect.CREATURE_DAMAGE, 4, 1);
+    addCreature(list, "Sunken Titan", CardSet.ABYSSAL_TIDE, Rarity.RARE, 6, 5, 8, Ability.TAUNT);
+    addSpell(list, "Ocean's Wrath", CardSet.ABYSSAL_TIDE, Rarity.RARE, SpellEffect.DIRECT_DAMAGE, 6, 1);
+    addSpell(list, "Leviathan's Grace", CardSet.ABYSSAL_TIDE, Rarity.EPIC, SpellEffect.CREATURE_HEAL, 6, 1);
+    addSpell(list, "World Tide", CardSet.ABYSSAL_TIDE, Rarity.EPIC, SpellEffect.AREA_DAMAGE, 7, 1);
+    addCreature(list, "Abyssal Sovereign", CardSet.ABYSSAL_TIDE, Rarity.MYTHIC, 9, 8, 10, Ability.TAUNT, Ability.POISON);
+    addSpell(list, "Drowned World", CardSet.ABYSSAL_TIDE, Rarity.MYTHIC, SpellEffect.CREATURE_DAMAGE, 8, 1);
+
+    // Astral Forge Set
+    addCreature(list, "Stardust Initiate", CardSet.ASTRAL_FORGE, Rarity.COMMON, 1, 2, 1, Ability.RUSH);
+    addSpell(list, "Comet Shard", CardSet.ASTRAL_FORGE, Rarity.COMMON, SpellEffect.CREATURE_DAMAGE, 2, 1);
+    addCreature(list, "Orbiting Bulwark", CardSet.ASTRAL_FORGE, Rarity.COMMON, 2, 1, 5, Ability.TAUNT);
+    addSpell(list, "Celestial Stitch", CardSet.ASTRAL_FORGE, Rarity.COMMON, SpellEffect.CREATURE_HEAL, 2, 1);
+    addCreature(list, "Nova Hound", CardSet.ASTRAL_FORGE, Rarity.COMMON, 2, 3, 2, Ability.RUSH);
+    addCreature(list, "Astral Smith", CardSet.ASTRAL_FORGE, Rarity.UNCOMMON, 3, 2, 4, Ability.LIFESTEAL);
+    addSpell(list, "Meteor Shower", CardSet.ASTRAL_FORGE, Rarity.UNCOMMON, SpellEffect.AREA_DAMAGE, 3, 1);
+    addCreature(list, "Starforged Sentinel", CardSet.ASTRAL_FORGE, Rarity.UNCOMMON, 3, 2, 5, Ability.TAUNT);
+    addSpell(list, "Solar Lance", CardSet.ASTRAL_FORGE, Rarity.UNCOMMON, SpellEffect.CREATURE_DAMAGE, 3, 1);
+    addCreature(list, "Nebula Stag", CardSet.ASTRAL_FORGE, Rarity.UNCOMMON, 4, 4, 4, Ability.RUSH);
+    addSpell(list, "Starlight Mend", CardSet.ASTRAL_FORGE, Rarity.UNCOMMON, SpellEffect.CREATURE_HEAL, 3, 1);
+    addCreature(list, "Gravity Warden", CardSet.ASTRAL_FORGE, Rarity.RARE, 4, 3, 7, Ability.TAUNT);
+    addSpell(list, "Pulsar Strike", CardSet.ASTRAL_FORGE, Rarity.RARE, SpellEffect.DIRECT_DAMAGE, 4, 1);
+    addCreature(list, "Comet Rider", CardSet.ASTRAL_FORGE, Rarity.RARE, 5, 5, 4, Ability.RUSH);
+    addSpell(list, "Repair Constellation", CardSet.ASTRAL_FORGE, Rarity.RARE, SpellEffect.CREATURE_HEAL, 4, 1);
+    addCreature(list, "Dark Matter Golem", CardSet.ASTRAL_FORGE, Rarity.RARE, 5, 3, 9, Ability.TAUNT);
+    addSpell(list, "Supernova", CardSet.ASTRAL_FORGE, Rarity.RARE, SpellEffect.DIRECT_DAMAGE, 5, 1);
+    addCreature(list, "Eclipse Drake", CardSet.ASTRAL_FORGE, Rarity.RARE, 5, 5, 5, Ability.LIFESTEAL);
+    addCreature(list, "Astral Navigator", CardSet.ASTRAL_FORGE, Rarity.EPIC, 6, 4, 8, Ability.RUSH);
+    addSpell(list, "Falling Stars", CardSet.ASTRAL_FORGE, Rarity.EPIC, SpellEffect.AREA_DAMAGE, 6, 1);
+    addCreature(list, "Forgeheart Colossus", CardSet.ASTRAL_FORGE, Rarity.EPIC, 7, 6, 9, Ability.TAUNT, Ability.TRAMPLE);
+    addSpell(list, "Galactic Renewal", CardSet.ASTRAL_FORGE, Rarity.EPIC, SpellEffect.HEAL, 6, 1);
+    addCreature(list, "Void Miner", CardSet.ASTRAL_FORGE, Rarity.COMMON, 2, 2, 3, Ability.LIFESTEAL);
+    addSpell(list, "Gravity Well", CardSet.ASTRAL_FORGE, Rarity.UNCOMMON, SpellEffect.CREATURE_DAMAGE, 4, 1);
+    addCreature(list, "Starfire Phoenix", CardSet.ASTRAL_FORGE, Rarity.RARE, 6, 6, 5, Ability.RUSH);
+    addSpell(list, "Astral Detonation", CardSet.ASTRAL_FORGE, Rarity.RARE, SpellEffect.CREATURE_DAMAGE, 6, 1);
+    addSpell(list, "Heaven's Embrace", CardSet.ASTRAL_FORGE, Rarity.EPIC, SpellEffect.CREATURE_HEAL, 6, 1);
+    addSpell(list, "Endless Constellation", CardSet.ASTRAL_FORGE, Rarity.EPIC, SpellEffect.AREA_DAMAGE, 7, 1);
+    addCreature(list, "The Starforge", CardSet.ASTRAL_FORGE, Rarity.MYTHIC, 9, 9, 9, Ability.TAUNT, Ability.LIFESTEAL);
+    addSpell(list, "Birth of a Star", CardSet.ASTRAL_FORGE, Rarity.MYTHIC, SpellEffect.CREATURE_DAMAGE, 8, 1);
+
     // Mana cost anchors each card's stat budget; stronger keywords trade away raw stats.
     for (int i = 0; i < list.size(); i++) {
       list.set(i, balanceCard(list.get(i)));
@@ -1194,6 +1408,11 @@ public class ChronoClash extends JFrame {
           attack = 0;
           health = amount;
           break;
+        case CREATURE_HEAL:
+          amount = Math.min(12, card.cost + 2 + rarityBonus);
+          attack = 0;
+          health = amount;
+          break;
         default:
           attack = card.cost + 1 + rarityBonus;
           health = 0;
@@ -1248,8 +1467,9 @@ public class ChronoClash extends JFrame {
       SpellEffect effect,
       int cost,
       int amount) {
-    int attack = effect == SpellEffect.HEAL ? 0 : amount;
-    int health = effect == SpellEffect.HEAL ? amount : 0;
+    boolean heals = effect == SpellEffect.HEAL || effect == SpellEffect.CREATURE_HEAL;
+    int attack = heals ? 0 : amount;
+    int health = heals ? amount : 0;
     list.add(new Card(name, CardType.SPELL, set, effect, rarity, cost, attack, health));
   }
 
@@ -1300,11 +1520,23 @@ public class ChronoClash extends JFrame {
   }
 
   static CardList buildBalancedRandomDeck(Random random) {
-    return buildBalancedRandomDeck(random, null);
+    return buildBalancedRandomDeck(random, getCardCatalog(), null);
   }
 
   private static CardList buildBalancedRandomDeck(Random random, CardSet onlySet) {
-    CardList catalog = getCardCatalog();
+    return buildBalancedRandomDeck(random, getCardCatalog(), onlySet);
+  }
+
+  private CardList buildUnlockedBalancedRandomDeck(Random random) {
+    CardList unlockedCatalog = new CardList();
+    for (Card card : getCardCatalog()) {
+      if (isCardSetUnlocked(card.set)) unlockedCatalog.add(card);
+    }
+    return buildBalancedRandomDeck(random, unlockedCatalog, null);
+  }
+
+  private static CardList buildBalancedRandomDeck(
+      Random random, CardList catalog, CardSet onlySet) {
     int[] curveSlots = {10, 14, 10, 6};
     Map<String, Integer> copies = new HashMap<>();
     CardList deck = new CardList();
@@ -1818,6 +2050,31 @@ public class ChronoClash extends JFrame {
                         + ".");
                 lastEvent = "SUMMON";
               } else {
+                int targetIdx = -1;
+                Card targetCreature = null;
+                if (c.spellEffect == SpellEffect.CREATURE_DAMAGE
+                    || c.spellEffect == SpellEffect.CREATURE_HEAL) {
+                  if (parts.size() < 3) {
+                    lastLog = c.name + " requires a creature target!";
+                    lastEvent = "ERROR";
+                    return false;
+                  }
+                  targetIdx = Integer.parseInt(parts.get(2));
+                  CardList targetBoard =
+                      c.spellEffect == SpellEffect.CREATURE_DAMAGE ? opp.board : me.board;
+                  if (targetIdx < 0 || targetIdx >= targetBoard.size()) {
+                    lastLog = "That creature is no longer a valid target!";
+                    lastEvent = "ERROR";
+                    return false;
+                  }
+                  targetCreature = targetBoard.get(targetIdx);
+                  if (c.spellEffect == SpellEffect.CREATURE_HEAL
+                      && targetCreature.health >= targetCreature.maxHealth) {
+                    lastLog = targetCreature.name + " is already at full health!";
+                    lastEvent = "ERROR";
+                    return false;
+                  }
+                }
                 me.spendMana(c.cost);
                 me.hand.remove(idx);
                 me.discard.add(c);
@@ -1851,6 +2108,34 @@ public class ChronoClash extends JFrame {
                           + c.attack
                           + " dmg to "
                           + opp.name
+                          + ".");
+                } else if (c.spellEffect == SpellEffect.CREATURE_DAMAGE) {
+                  targetCreature.health -= c.attack;
+                  boolean defeated = targetCreature.health <= 0;
+                  if (defeated) {
+                    opp.board.remove(targetIdx);
+                    opp.discard.add(targetCreature);
+                  }
+                  recordLog(
+                      me.name
+                          + " cast "
+                          + c.name
+                          + " dealing "
+                          + c.attack
+                          + " damage to "
+                          + targetCreature.name
+                          + (defeated ? " and destroyed it." : "."));
+                } else if (c.spellEffect == SpellEffect.CREATURE_HEAL) {
+                  int healed = Math.min(c.health, targetCreature.maxHealth - targetCreature.health);
+                  targetCreature.health += healed;
+                  recordLog(
+                      me.name
+                          + " cast "
+                          + c.name
+                          + " restoring "
+                          + healed
+                          + " HP to "
+                          + targetCreature.name
                           + ".");
                 } else {
                   me.hp = Math.min(MAX_HP, me.hp + c.health);
@@ -2081,7 +2366,10 @@ public class ChronoClash extends JFrame {
   private PrintWriter netOut;
   private BufferedReader netIn;
   private int storyChapter = 1;
-  private int storyUnlockedChapter = 1;
+  private int storyUnlockedChapter =
+      Math.min(
+          STORY_BATTLES.length + 1,
+          Math.max(1, STORY_PREFERENCES.getInt("storyUnlockedChapter", 1)));
   // Root CardLayout to switch cleanly between Main Home Page and Battle Arena
   private CardLayout rootLayout = new CardLayout();
   private JPanel rootContainer = new JPanel(rootLayout);
@@ -2110,6 +2398,97 @@ public class ChronoClash extends JFrame {
   private final Color CARD_CREATURE = new Color(46, 66, 86);
   private final Color CARD_SPELL = new Color(96, 46, 118);
   private static final Color GOLD = new Color(241, 196, 15);
+
+  private boolean isCardSetUnlocked(CardSet cardSet) {
+    if (cardSet == CardSet.ABYSSAL_TIDE) return storyUnlockedChapter > 12;
+    if (cardSet == CardSet.ASTRAL_FORGE) return storyUnlockedChapter > 15;
+    return true;
+  }
+
+  private boolean containsLockedCardSet(CardList deck) {
+    if (deck == null) return false;
+    for (Card card : deck) {
+      if (!isCardSetUnlocked(card.set)) return true;
+    }
+    return false;
+  }
+
+  private CardList currentOrStarterDeck(CardList deck) {
+    if (deck != null && deck.size() == DECK_SIZE && !containsLockedCardSet(deck)) return deck;
+    if (containsLockedCardSet(deck)) {
+      JOptionPane.showMessageDialog(
+          this,
+          "This deck contains a locked card set. Defeat its Story Mode boss before using those cards.",
+          "Locked Card Set",
+          JOptionPane.INFORMATION_MESSAGE);
+    }
+    return buildDefaultDeck();
+  }
+
+  private void saveStoryProgress() {
+    try {
+      accountClient.saveStoryProgress(storyUnlockedChapter);
+    } catch (Exception e) {
+      JOptionPane.showMessageDialog(
+          this,
+          "Story progress could not be saved to your account: " + e.getMessage(),
+          "Account Progress Save Failed",
+          JOptionPane.ERROR_MESSAGE);
+      return;
+    }
+    STORY_PREFERENCES.remove("storyUnlockedChapter");
+    flushStoryPreferences();
+    try {
+      accountProfile = accountClient.loadProfile();
+      storyUnlockedChapter =
+          Math.max(storyUnlockedChapter, accountProfile.storyUnlockedChapter);
+      updateAccountDisplay();
+    } catch (Exception e) {
+      JOptionPane.showMessageDialog(
+          this,
+          "Story progress was saved to your account, but the account profile could not be refreshed: "
+              + e.getMessage(),
+          "Account Refresh Failed",
+          JOptionPane.ERROR_MESSAGE);
+    }
+  }
+
+  private void syncStoryProgressWithAccount() {
+    int savedLocalProgress =
+        Math.max(1, STORY_PREFERENCES.getInt("storyUnlockedChapter", 1));
+    storyUnlockedChapter =
+        Math.max(savedLocalProgress, accountProfile.storyUnlockedChapter);
+    boolean accountProgressSaved = true;
+    if (storyUnlockedChapter > accountProfile.storyUnlockedChapter) {
+      try {
+        accountClient.saveStoryProgress(storyUnlockedChapter);
+        accountProfile = accountClient.loadProfile();
+      } catch (Exception e) {
+        accountProgressSaved = false;
+        JOptionPane.showMessageDialog(
+            this,
+            "Could not sync this device's story progress to your account: " + e.getMessage(),
+            "Account Progress Sync Failed",
+            JOptionPane.ERROR_MESSAGE);
+      }
+    }
+    if (accountProgressSaved) {
+      STORY_PREFERENCES.remove("storyUnlockedChapter");
+      flushStoryPreferences();
+    }
+  }
+
+  private void flushStoryPreferences() {
+    try {
+      STORY_PREFERENCES.flush();
+    } catch (java.util.prefs.BackingStoreException e) {
+      JOptionPane.showMessageDialog(
+          this,
+          "Local story progress could not be updated: " + e.getMessage(),
+          "Progress Update Failed",
+          JOptionPane.ERROR_MESSAGE);
+    }
+  }
 
   public ChronoClash() {
     int localAccountPort = accountClient.embeddedLocalServerPort();
@@ -2248,7 +2627,9 @@ public class ChronoClash extends JFrame {
     JComboBox<String> setFilter = new JComboBox<>();
     setFilter.addItem("All Sets");
     for (CardSet cardSet : CardSet.values()) {
-      setFilter.addItem(cardSet.toString().replace('_', ' '));
+      setFilter.addItem(
+          cardSet.toString().replace('_', ' ')
+              + (isCardSetUnlocked(cardSet) ? "" : " (LOCKED)"));
     }
     JLabel resultCount = new JLabel();
     resultCount.setForeground(new Color(174, 214, 241));
@@ -2357,7 +2738,12 @@ public class ChronoClash extends JFrame {
             }
           } else {
             description +=
-                (selected.spellEffect == SpellEffect.AREA_DAMAGE ? "AREA SPELL" : "SPELL")
+                (selected.spellEffect == SpellEffect.AREA_DAMAGE
+                        ? "AREA SPELL"
+                        : selected.spellEffect == SpellEffect.CREATURE_DAMAGE
+                                || selected.spellEffect == SpellEffect.CREATURE_HEAL
+                            ? "TARGETED SPELL"
+                            : "SPELL")
                     + "\n\n"
                     + selected.getSpellDescription();
           }
@@ -2405,9 +2791,10 @@ public class ChronoClash extends JFrame {
           detailContent.add(prompt);
           detailContent.add(Box.createVerticalGlue());
           for (Card card : catalog) {
+            if (!isCardSetUnlocked(card.set)) continue;
             if (selectedSet != null
                 && !selectedSet.equals("All Sets")
-                && !card.set.toString().replace('_', ' ').equals(selectedSet)) {
+                && !selectedSet.startsWith(card.set.toString().replace('_', ' '))) {
               continue;
             }
             StringBuilder searchable =
@@ -2560,6 +2947,7 @@ public class ChronoClash extends JFrame {
         }
         savedP1Name = accountProfile.username;
         savedP1Deck = accountDeck;
+        syncStoryProgressWithAccount();
         updateAccountDisplay();
       } catch (Exception e) {
         accountClient.logout();
@@ -2610,6 +2998,14 @@ public class ChronoClash extends JFrame {
 
   private boolean saveAccountDeck(CardList deck, boolean showSuccess) {
     if (deck == null || deck.size() != DECK_SIZE) return false;
+    if (containsLockedCardSet(deck)) {
+      JOptionPane.showMessageDialog(
+          this,
+          "This deck contains a locked card set. Defeat its Story Mode boss before saving it.",
+          "Locked Card Set",
+          JOptionPane.WARNING_MESSAGE);
+      return false;
+    }
     java.util.List<String> names = new ArrayList<>();
     for (Card card : deck) names.add(card.name);
     try {
@@ -2746,6 +3142,10 @@ public class ChronoClash extends JFrame {
     JScrollPane logScroll = new JScrollPane(battleLogArea);
     logScroll.setBorder(null);
     logPanel.add(logScroll, BorderLayout.CENTER);
+    JButton battleKeywordGuideButton = new JButton("KEYWORD GUIDE");
+    styleActionButton(battleKeywordGuideButton, new Color(52, 73, 94), 11);
+    battleKeywordGuideButton.addActionListener(e -> showKeywordReference());
+    logPanel.add(battleKeywordGuideButton, BorderLayout.SOUTH);
     battleRoot.add(logPanel, BorderLayout.EAST);
     // Bottom Controls
     JPanel bottomBar = new JPanel(new BorderLayout());
@@ -2908,7 +3308,7 @@ public class ChronoClash extends JFrame {
   private void showStoryMap() {
     JDialog mapDialog = new JDialog(this, "ChronoClash - Story Map", true);
     mapDialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
-    mapDialog.setSize(980, 570);
+    mapDialog.setSize(1120, 760);
     mapDialog.setLocationRelativeTo(this);
     mapDialog.getContentPane().setBackground(BG_DARK);
     mapDialog.setLayout(new BorderLayout(12, 12));
@@ -2919,10 +3319,12 @@ public class ChronoClash extends JFrame {
     title.setBorder(new EmptyBorder(16, 10, 4, 10));
     mapDialog.add(title, BorderLayout.NORTH);
 
-    JPanel worlds = new JPanel(new GridLayout(1, 3, 14, 0));
+    int battleCountPerWorld = 3;
+    int worldCount = (STORY_BATTLES.length + battleCountPerWorld - 1) / battleCountPerWorld;
+    JPanel worlds = new JPanel(new GridLayout(0, 3, 14, 14));
     worlds.setOpaque(false);
     worlds.setBorder(new EmptyBorder(8, 18, 8, 18));
-    for (int worldIndex = 0; worldIndex < 3; worldIndex++) {
+    for (int worldIndex = 0; worldIndex < worldCount; worldIndex++) {
       JPanel worldPanel = new JPanel();
       worldPanel.setLayout(new BoxLayout(worldPanel, BoxLayout.Y_AXIS));
       worldPanel.setBackground(BOARD_BG);
@@ -2931,7 +3333,7 @@ public class ChronoClash extends JFrame {
               BorderFactory.createLineBorder(new Color(65, 78, 102), 1),
               new EmptyBorder(14, 12, 12, 12)));
 
-      int firstBattle = worldIndex * 3;
+      int firstBattle = worldIndex * battleCountPerWorld;
       JLabel worldTitle = new JLabel(STORY_BATTLES[firstBattle].world, SwingConstants.CENTER);
       worldTitle.setAlignmentX(Component.CENTER_ALIGNMENT);
       worldTitle.setForeground(new Color(174, 214, 241));
@@ -2939,23 +3341,24 @@ public class ChronoClash extends JFrame {
       worldPanel.add(worldTitle);
       worldPanel.add(Box.createVerticalStrut(18));
 
-      for (int battleIndex = firstBattle; battleIndex < firstBattle + 3; battleIndex++) {
+      int lastBattle = Math.min(firstBattle + battleCountPerWorld, STORY_BATTLES.length);
+      for (int battleIndex = firstBattle; battleIndex < lastBattle; battleIndex++) {
         final int selectedBattleIndex = battleIndex;
         StoryBattle battle = STORY_BATTLES[battleIndex];
         String state =
-            battleIndex < storyUnlockedChapter
+            battleIndex + 1 < storyUnlockedChapter
                 ? "CLEARED"
-                : battleIndex == storyUnlockedChapter - 1 ? "AVAILABLE" : "LOCKED";
+                : battleIndex + 1 == storyUnlockedChapter ? "AVAILABLE" : "LOCKED";
         JButton node =
             new JButton(String.format("%s  |  %02d. %s", state, battleIndex + 1, battle.title));
         node.setAlignmentX(Component.CENTER_ALIGNMENT);
         node.setMaximumSize(new Dimension(Integer.MAX_VALUE, 58));
         node.setPreferredSize(new Dimension(270, 58));
         node.setToolTipText(battle.description);
-        node.setEnabled(battleIndex < storyUnlockedChapter);
+        node.setEnabled(battleIndex + 1 <= storyUnlockedChapter);
         styleActionButton(
             node,
-            battleIndex == storyUnlockedChapter - 1
+            battleIndex + 1 == storyUnlockedChapter
                 ? new Color(39, 174, 96)
                 : new Color(52, 73, 94),
             11);
@@ -2966,7 +3369,7 @@ public class ChronoClash extends JFrame {
               startStoryChapter();
             });
         worldPanel.add(node);
-        if (battleIndex < firstBattle + 2) {
+        if (battleIndex < lastBattle - 1) {
           JLabel path = new JLabel("|", SwingConstants.CENTER);
           path.setAlignmentX(Component.CENTER_ALIGNMENT);
           path.setForeground(GOLD);
@@ -2974,9 +3377,26 @@ public class ChronoClash extends JFrame {
           worldPanel.add(path);
         }
       }
+      StoryBattle worldBoss = STORY_BATTLES[lastBattle - 1];
+      if (worldBoss.rewardSet != null) {
+        JLabel reward =
+            new JLabel(
+                "Reward: "
+                    + worldBoss.rewardSet.toString().replace('_', ' ')
+                    + (isCardSetUnlocked(worldBoss.rewardSet) ? " - UNLOCKED" : " - BEAT THE BOSS"),
+                SwingConstants.CENTER);
+        reward.setAlignmentX(Component.CENTER_ALIGNMENT);
+        reward.setForeground(isCardSetUnlocked(worldBoss.rewardSet) ? new Color(88, 214, 141) : GOLD);
+        reward.setFont(new Font("SansSerif", Font.BOLD, 11));
+        worldPanel.add(Box.createVerticalStrut(8));
+        worldPanel.add(reward);
+      }
       worlds.add(worldPanel);
     }
-    mapDialog.add(worlds, BorderLayout.CENTER);
+    JScrollPane worldScroll = new JScrollPane(worlds);
+    worldScroll.setBorder(null);
+    worldScroll.getVerticalScrollBar().setUnitIncrement(16);
+    mapDialog.add(worldScroll, BorderLayout.CENTER);
 
     JPanel footer = new JPanel(new BorderLayout());
     footer.setBackground(BG_DARK);
@@ -3141,12 +3561,19 @@ public class ChronoClash extends JFrame {
     if (pick == 1) {
       return openDeckBuilderDialog(playerName, currentDeck, saveToAccount);
     } else if (pick == 2 && fileDeck != null) {
-      if (saveToAccount && !saveAccountDeck(fileDeck, false)) return currentDeck;
+      if (containsLockedCardSet(fileDeck)) {
+        JOptionPane.showMessageDialog(
+            this,
+            "The saved deck contains a locked card set. Defeat its Story Mode boss before using it.",
+            "Locked Card Set",
+            JOptionPane.WARNING_MESSAGE);
+        return currentOrStarterDeck(currentDeck);
+      }
+      if (saveToAccount && !saveAccountDeck(fileDeck, false))
+        return currentOrStarterDeck(currentDeck);
       return fileDeck;
     }
-    return (currentDeck != null && currentDeck.size() == DECK_SIZE)
-        ? currentDeck
-        : buildDefaultDeck();
+    return currentOrStarterDeck(currentDeck);
   }
 
   private CardList openDeckBuilderDialog(
@@ -3159,10 +3586,12 @@ public class ChronoClash extends JFrame {
     dialog.setLayout(new BorderLayout(10, 10));
     dialog.getContentPane().setBackground(BG_DARK);
     CardList catalog = getCardCatalog();
+    boolean initialDeckHadLockedCards = containsLockedCardSet(initialDeck);
     IntList counts = new IntList();
     counts.fillZeros(catalog.size());
     if (initialDeck != null && initialDeck.size() == DECK_SIZE) {
       for (Card c : initialDeck) {
+        if (!isCardSetUnlocked(c.set)) continue;
         for (int i = 0; i < catalog.size(); i++) {
           if (catalog.get(i).name.equals(c.name) && counts.getInt(i) < MAX_COPIES) {
             counts.setInt(i, counts.getInt(i) + 1);
@@ -3224,7 +3653,12 @@ public class ChronoClash extends JFrame {
     java.util.function.Consumer<CardList> loadDeckIntoBuilder =
         deck -> {
           counts.fillZeros(catalog.size());
+          boolean lockedCardsFound = false;
           for (Card card : deck) {
+            if (!isCardSetUnlocked(card.set)) {
+              lockedCardsFound = true;
+              continue;
+            }
             for (int i = 0; i < catalog.size(); i++) {
               if (catalog.get(i).name.equals(card.name) && counts.getInt(i) < MAX_COPIES) {
                 counts.setInt(i, counts.getInt(i) + 1);
@@ -3233,9 +3667,18 @@ public class ChronoClash extends JFrame {
             }
           }
           for (int i = 0; i < countLabels.size(); i++) {
-            countLabels.get(i).setText(counts.getInt(i) + "/" + MAX_COPIES);
+            if (countLabels.get(i) != null) {
+              countLabels.get(i).setText(counts.getInt(i) + "/" + MAX_COPIES);
+            }
           }
           updateHeader.run();
+          if (lockedCardsFound) {
+            JOptionPane.showMessageDialog(
+                dialog,
+                "Locked-set cards were excluded. Defeat their Story Mode boss to add them.",
+                "Locked Card Set",
+                JOptionPane.INFORMATION_MESSAGE);
+          }
         };
     JTabbedPane setTabs = new JTabbedPane();
     setTabs.setBackground(BG_DARK);
@@ -3244,19 +3687,32 @@ public class ChronoClash extends JFrame {
     setTabs.setOpaque(true);
     java.util.List<JButton> tabButtons = new ArrayList<>();
     for (CardSet cardSet : CardSet.values()) {
+      boolean setUnlocked = isCardSetUnlocked(cardSet);
       JPanel setPanel = new JPanel(new BorderLayout(6, 6));
       setPanel.setBackground(BG_DARK);
       JButton starterDeckButton =
           new JButton("Use " + cardSet.toString().replace('_', ' ') + " Starter Deck");
       styleActionButton(starterDeckButton, new Color(52, 73, 94), 12);
+      starterDeckButton.setEnabled(setUnlocked);
       starterDeckButton.addActionListener(
           e -> loadDeckIntoBuilder.accept(buildSetStarterDeck(cardSet)));
       setPanel.add(starterDeckButton, BorderLayout.NORTH);
-      JPanel setGrid = new JPanel(new GridLayout(0, 2, 8, 8));
+      JPanel setGrid = new JPanel(new GridLayout(0, 1, 8, 8));
       setGrid.setBackground(BG_DARK);
       setGrid.setBorder(new EmptyBorder(8, 8, 8, 8));
+      if (!setUnlocked) {
+        int bossChapter = cardSet == CardSet.ABYSSAL_TIDE ? 12 : 15;
+        JLabel lockedLabel =
+            new JLabel(
+                "Locked - defeat "
+                    + STORY_BATTLES[bossChapter - 1].title
+                    + " in Story Mode.",
+                SwingConstants.CENTER);
+        lockedLabel.setForeground(GOLD);
+        setGrid.add(lockedLabel);
+      }
       for (int i : sortedCardIndices) {
-        if (catalog.get(i).set != cardSet) continue;
+        if (!setUnlocked || catalog.get(i).set != cardSet) continue;
         final int cardIdx = i;
         Card c = catalog.get(i);
         JPanel row = new JPanel(new BorderLayout(8, 0));
@@ -3281,9 +3737,26 @@ public class ChronoClash extends JFrame {
         JLabel infoLbl = new JLabel(stats);
         infoLbl.setForeground(Color.WHITE);
         infoLbl.setFont(new Font("SansSerif", Font.BOLD, 12));
+        infoLbl.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        infoLbl.setToolTipText("Click to inspect this card; use + to add it to your deck.");
+        infoLbl.addMouseListener(
+            new MouseAdapter() {
+              @Override
+              public void mouseClicked(MouseEvent event) {
+                if (SwingUtilities.isLeftMouseButton(event)) showCardSpecifications(c, dialog);
+              }
+            });
         JLabel rarityBadge = new JLabel(new RarityIcon(c.rarity));
         rarityBadge.setToolTipText(c.rarity.toString());
         rarityBadge.getAccessibleContext().setAccessibleName(c.rarity.toString() + " rarity");
+        rarityBadge.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        rarityBadge.addMouseListener(
+            new MouseAdapter() {
+              @Override
+              public void mouseClicked(MouseEvent event) {
+                if (SwingUtilities.isLeftMouseButton(event)) showCardSpecifications(c, dialog);
+              }
+            });
         JPanel controls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 5, 0));
         controls.setOpaque(false);
         JLabel countLbl = new JLabel(counts.getInt(cardIdx) + "/" + MAX_COPIES);
@@ -3326,9 +3799,11 @@ public class ChronoClash extends JFrame {
       JScrollPane setScrollPane = new JScrollPane(setGrid);
       setScrollPane.getVerticalScrollBar().setUnitIncrement(16);
       setPanel.add(setScrollPane, BorderLayout.CENTER);
-      setTabs.addTab(cardSet.toString().replace('_', ' '), setPanel);
+      String tabTitle =
+          cardSet.toString().replace('_', ' ') + (setUnlocked ? "" : " (LOCKED)");
+      setTabs.addTab(tabTitle, setPanel);
       int tabIndex = setTabs.getTabCount() - 1;
-      JButton tabButton = new JButton(cardSet.toString().replace('_', ' '));
+      JButton tabButton = new JButton(tabTitle);
       tabButton.setUI(new javax.swing.plaf.basic.BasicButtonUI());
       tabButton.setFocusPainted(false);
       tabButton.setBorderPainted(false);
@@ -3367,7 +3842,20 @@ public class ChronoClash extends JFrame {
     JLabel deckPanelTitle = new JLabel("CURRENT DECK LIST", SwingConstants.CENTER);
     deckPanelTitle.setForeground(GOLD);
     deckPanelTitle.setFont(new Font("SansSerif", Font.BOLD, 14));
-    deckPanel.add(deckPanelTitle, BorderLayout.NORTH);
+    JPanel deckPanelHeader = new JPanel(new BorderLayout(0, 6));
+    deckPanelHeader.setOpaque(false);
+    deckPanelHeader.add(deckPanelTitle, BorderLayout.NORTH);
+    JButton viewDeckCardsButton = new JButton("VIEW DECK");
+    styleActionButton(viewDeckCardsButton, new Color(41, 128, 185), 11);
+    viewDeckCardsButton.addActionListener(
+        e ->
+            showCardGallery(
+                "CURRENT DECK",
+                "No cards in this deck.",
+                "In your deck.",
+                buildDeckFromCounts(catalog, counts)));
+    deckPanelHeader.add(viewDeckCardsButton, BorderLayout.SOUTH);
+    deckPanel.add(deckPanelHeader, BorderLayout.NORTH);
     JScrollPane deckListScroll = new JScrollPane(deckListArea);
     deckListScroll.setPreferredSize(new Dimension(260, 400));
     deckPanel.add(deckListScroll, BorderLayout.CENTER);
@@ -3463,7 +3951,7 @@ public class ChronoClash extends JFrame {
         e -> {
           counts.fillZeros(catalog.size());
           for (int i = 0; i < countLabels.size(); i++) {
-            countLabels.get(i).setText("0/" + MAX_COPIES);
+            if (countLabels.get(i) != null) countLabels.get(i).setText("0/" + MAX_COPIES);
           }
           updateHeader.run();
         });
@@ -3472,7 +3960,7 @@ public class ChronoClash extends JFrame {
     randomDeckButton.setToolTipText(
         "Builds a varied deck with a balanced mana curve, creatures, spells, and keywords.");
     randomDeckButton.addActionListener(
-        e -> loadDeckIntoBuilder.accept(buildBalancedRandomDeck(new Random())));
+        e -> loadDeckIntoBuilder.accept(buildUnlockedBalancedRandomDeck(new Random())));
     JButton loadBtn = new JButton("Load Saved (.txt)");
     styleActionButton(loadBtn, new Color(41, 128, 185), 13);
     loadBtn.addActionListener(
@@ -3482,19 +3970,7 @@ public class ChronoClash extends JFrame {
             JOptionPane.showMessageDialog(dialog, "No saved 40-card deck found in " + DECK_FILE);
             return;
           }
-          counts.fillZeros(catalog.size());
-          for (Card c : loaded) {
-            for (int i = 0; i < catalog.size(); i++) {
-              if (catalog.get(i).name.equals(c.name) && counts.getInt(i) < MAX_COPIES) {
-                counts.setInt(i, counts.getInt(i) + 1);
-                break;
-              }
-            }
-          }
-          for (int i = 0; i < countLabels.size(); i++) {
-            countLabels.get(i).setText(counts.getInt(i) + "/" + MAX_COPIES);
-          }
-          updateHeader.run();
+          loadDeckIntoBuilder.accept(loaded);
         });
     saveFileBtn.addActionListener(
         e -> {
@@ -3531,11 +4007,16 @@ public class ChronoClash extends JFrame {
     dialog.add(headerLbl, BorderLayout.NORTH);
     dialog.add(builderSplit, BorderLayout.CENTER);
     dialog.add(bottomBar, BorderLayout.SOUTH);
+    if (initialDeckHadLockedCards) {
+      JOptionPane.showMessageDialog(
+          this,
+          "Locked-set cards were excluded from the starting deck. Defeat their Story Mode boss to add them.",
+          "Locked Card Set",
+          JOptionPane.INFORMATION_MESSAGE);
+    }
     dialog.setVisible(true);
     if (resultDeck.size() == DECK_SIZE) return resultDeck;
-    return (initialDeck != null && initialDeck.size() == DECK_SIZE)
-        ? initialDeck
-        : buildDefaultDeck();
+    return currentOrStarterDeck(initialDeck);
   }
 
   // ==================== ACTION DISPATCHER ====================
@@ -3615,6 +4096,7 @@ public class ChronoClash extends JFrame {
           Card c = com.hand.get(i);
           if (c.cost <= com.totalMana()) {
             if (c.type == CardType.CREATURE && com.board.size() >= MAX_BOARD) continue;
+            if (!comHasValidSpellTarget(c, com, human)) continue;
             playable.add(i);
           }
         }
@@ -3627,9 +4109,10 @@ public class ChronoClash extends JFrame {
           Card c = com.hand.get(i);
           if (c.cost > com.totalMana()) continue;
           if (c.type == CardType.CREATURE && com.board.size() >= MAX_BOARD) continue;
+          if (!comHasValidSpellTarget(c, com, human)) continue;
           if (comDifficulty == Difficulty.HARD
               && c.type == CardType.SPELL
-              && c.attack == 0
+              && c.spellEffect == SpellEffect.HEAL
               && com.hp >= MAX_HP - 2) {
             continue;
           }
@@ -3649,8 +4132,16 @@ public class ChronoClash extends JFrame {
         }
       }
       if (chosenIdx != -1) {
-        engine.executeCommand(1, "play " + chosenIdx);
-        played = true;
+        Card chosenCard = com.hand.get(chosenIdx);
+        if (chosenCard.spellEffect == SpellEffect.CREATURE_DAMAGE
+            || chosenCard.spellEffect == SpellEffect.CREATURE_HEAL) {
+          int targetIdx = chooseComSpellTarget(chosenCard, com, human);
+          played =
+              targetIdx >= 0
+                  && engine.executeCommand(1, "play " + chosenIdx + " " + targetIdx);
+        } else {
+          played = engine.executeCommand(1, "play " + chosenIdx);
+        }
       }
     } while (played && !engine.isGameOver());
     // Attack decisions
@@ -3738,6 +4229,39 @@ public class ChronoClash extends JFrame {
     }
     isProcessingInput = false;
     refreshFromEngine();
+  }
+
+  private boolean comHasValidSpellTarget(Card card, Player caster, Player opponent) {
+    if (card.spellEffect == SpellEffect.CREATURE_DAMAGE) return !opponent.board.isEmpty();
+    if (card.spellEffect == SpellEffect.CREATURE_HEAL) {
+      for (Card creature : caster.board) {
+        if (creature.health < creature.maxHealth) return true;
+      }
+      return false;
+    }
+    return true;
+  }
+
+  private int chooseComSpellTarget(Card spell, Player caster, Player opponent) {
+    CardList targets =
+        spell.spellEffect == SpellEffect.CREATURE_DAMAGE ? opponent.board : caster.board;
+    int bestIndex = -1;
+    int bestScore = Integer.MIN_VALUE;
+    for (int i = 0; i < targets.size(); i++) {
+      Card target = targets.get(i);
+      int score;
+      if (spell.spellEffect == SpellEffect.CREATURE_DAMAGE) {
+        score = (target.health <= spell.attack ? 100 : 0) + target.attack * 4 - target.health;
+      } else {
+        if (target.health >= target.maxHealth) continue;
+        score = (target.maxHealth - target.health) * 4 + target.attack;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        bestIndex = i;
+      }
+    }
+    return bestIndex;
   }
 
   // ==================== ONLINE NETWORKING ====================
@@ -4107,6 +4631,9 @@ public class ChronoClash extends JFrame {
         note = "Not enough Mana (Needs " + c.cost + "). Right-click to discard for +1 Temp Mana.";
       else if (!hasSpace)
         note = "Battlefield full (Max 6). Right-click to discard for +1 Temp Mana.";
+      else if (c.spellEffect == SpellEffect.CREATURE_DAMAGE
+          || c.spellEffect == SpellEffect.CREATURE_HEAL)
+        note = "Left-click to choose a creature target. Right-click to discard for +1 Temp Mana.";
       else note = "Left-click to play! Right-click to discard for +1 Temp Mana.";
       JPanel cardUI =
           createCardComponent(
@@ -4119,7 +4646,13 @@ public class ChronoClash extends JFrame {
               playable
                   ? () -> {
                     selectedAttackerIdx = -1;
-                    sendAction("play " + idx);
+                    if (c.spellEffect == SpellEffect.CREATURE_DAMAGE
+                        || c.spellEffect == SpellEffect.CREATURE_HEAL) {
+                      int targetIdx = promptCreatureSpellTarget(c, myBoard, oppBoard);
+                      if (targetIdx >= 0) sendAction("play " + idx + " " + targetIdx);
+                    } else {
+                      sendAction("play " + idx);
+                    }
                   }
                   : null,
               canDiscard
@@ -4161,6 +4694,38 @@ public class ChronoClash extends JFrame {
     }
   }
 
+  private int promptCreatureSpellTarget(Card spell, CardList myBoard, CardList oppBoard) {
+    boolean healing = spell.spellEffect == SpellEffect.CREATURE_HEAL;
+    CardList targets = healing ? myBoard : oppBoard;
+    IntList targetIndices = new IntList();
+    StringList options = new StringList();
+    for (int i = 0; i < targets.size(); i++) {
+      Card target = targets.get(i);
+      if (healing && target.health >= target.maxHealth) continue;
+      targetIndices.add(i);
+      options.add(target.name + " (" + target.attack + " ATK, " + target.health + "/" + target.maxHealth + " HP)");
+    }
+    if (options.isEmpty()) {
+      JOptionPane.showMessageDialog(
+          this,
+          healing ? "There are no damaged friendly creatures to heal." : "There are no enemy creatures to damage.",
+          "No Valid Target",
+          JOptionPane.INFORMATION_MESSAGE);
+      return -1;
+    }
+    Object selected =
+        JOptionPane.showInputDialog(
+            this,
+            healing ? "Choose a friendly creature to heal:" : "Choose an enemy creature to damage:",
+            spell.name,
+            JOptionPane.QUESTION_MESSAGE,
+            null,
+            options.toObjArray(),
+            options.get(0));
+    if (selected == null) return -1;
+    return targetIndices.getInt(options.indexOf(selected.toString()));
+  }
+
   private JButton makeDiscardPileButton(String owner, CardList discard) {
     JButton button = new JButton(owner + " DISCARD (" + discard.size() + ")");
     styleActionButton(button, new Color(52, 73, 94), 11);
@@ -4170,24 +4735,34 @@ public class ChronoClash extends JFrame {
   }
 
   private void showDiscardPile(String owner, CardList discard) {
-    JDialog dialog = new JDialog(this, owner + " DISCARD PILE (" + discard.size() + ")", true);
+    showCardGallery(
+        owner + " DISCARD PILE",
+        "No cards in the discard pile.",
+        "In the discard pile.",
+        discard);
+  }
+
+  private void showCardGallery(
+      String title, String emptyMessage, String cardNote, CardList cardList) {
+    JDialog dialog =
+        new JDialog(this, title + " (" + cardList.size() + " cards)", true);
     JPanel cards = new JPanel();
     cards.setLayout(new BoxLayout(cards, BoxLayout.Y_AXIS));
     cards.setBackground(BOARD_BG);
     cards.setBorder(new EmptyBorder(10, 10, 10, 10));
-    if (discard.isEmpty()) {
-      JLabel emptyMessage = new JLabel("No cards in the discard pile.", SwingConstants.CENTER);
-      emptyMessage.setForeground(Color.WHITE);
-      emptyMessage.setAlignmentX(Component.CENTER_ALIGNMENT);
-      cards.add(emptyMessage);
+    if (cardList.isEmpty()) {
+      JLabel emptyLabel = new JLabel(emptyMessage, SwingConstants.CENTER);
+      emptyLabel.setForeground(Color.WHITE);
+      emptyLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
+      cards.add(emptyLabel);
     } else {
-      for (int start = 0; start < discard.size(); start += 3) {
+      for (int start = 0; start < cardList.size(); start += 3) {
         JPanel row = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 8));
         row.setBackground(BOARD_BG);
-        for (int i = start; i < Math.min(start + 3, discard.size()); i++) {
+        for (int i = start; i < Math.min(start + 3, cardList.size()); i++) {
           row.add(
               createCardComponent(
-                  discard.get(i), false, false, false, false, "In the discard pile.", null, null));
+                  cardList.get(i), false, false, false, false, cardNote, null, null));
         }
         row.setMaximumSize(new Dimension(Integer.MAX_VALUE, row.getPreferredSize().height));
         row.setAlignmentX(Component.CENTER_ALIGNMENT);
@@ -4205,6 +4780,84 @@ public class ChronoClash extends JFrame {
     dialog.setSize(500, 500);
     dialog.setLocationRelativeTo(this);
     dialog.setVisible(true);
+  }
+
+  private static CardList buildDeckFromCounts(CardList catalog, IntList counts) {
+    CardList deck = new CardList();
+    for (int i = 0; i < catalog.size(); i++) {
+      for (int copy = 0; copy < counts.getInt(i); copy++) {
+        deck.add(catalog.get(i).copy());
+      }
+    }
+    return deck;
+  }
+
+  private void showCardSpecifications(Card card, Component parent) {
+    JPanel details = new JPanel(new BorderLayout(12, 8));
+    details.setBackground(BOARD_BG);
+    details.setBorder(new EmptyBorder(10, 10, 10, 10));
+    JPanel cardPreview = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0));
+    cardPreview.setOpaque(false);
+    cardPreview.add(
+        createCardComponent(card, false, false, false, false, "Card details.", null, null));
+    details.add(cardPreview, BorderLayout.WEST);
+    StringBuilder specifications =
+        new StringBuilder(card.name)
+            .append("\n")
+            .append(card.cost)
+            .append(" mana  |  ")
+            .append(card.rarity)
+            .append("  |  ")
+            .append(card.set)
+            .append("\n\n");
+    if (card.type == CardType.CREATURE) {
+      specifications
+          .append("CREATURE  |  ATK ")
+          .append(card.attack)
+          .append("  |  HP ")
+          .append(card.health)
+          .append("\n\n");
+      if (card.abilities.isEmpty()) {
+        specifications.append("No special keyword.");
+      } else {
+        for (Ability ability : card.abilities) {
+          specifications.append(getAbilityDefinition(ability)).append("\n\n");
+        }
+      }
+    } else {
+      specifications
+          .append(
+              card.spellEffect == SpellEffect.AREA_DAMAGE
+                  ? "AREA SPELL"
+                  : card.spellEffect == SpellEffect.CREATURE_DAMAGE
+                          || card.spellEffect == SpellEffect.CREATURE_HEAL
+                      ? "TARGETED SPELL"
+                      : "SPELL")
+          .append("\n\n")
+          .append(card.getSpellDescription());
+    }
+    JTextArea description = new JTextArea(specifications.toString());
+    description.setEditable(false);
+    description.setLineWrap(false);
+    description.setFont(new Font("SansSerif", Font.PLAIN, 14));
+    description.setForeground(Color.WHITE);
+    description.setBackground(BOARD_BG);
+    description.setBorder(new EmptyBorder(8, 8, 8, 8));
+    int lineCount = specifications.toString().split("\n", -1).length;
+    int longestLine = 0;
+    for (String line : specifications.toString().split("\n", -1)) {
+      longestLine = Math.max(longestLine, line.length());
+    }
+    int textWidth = Math.max(500, Math.min(820, longestLine * 8 + 24));
+    int dialogHeight = Math.max(300, Math.min(440, lineCount * 26 + 120));
+    details.setPreferredSize(new Dimension(textWidth + 170, dialogHeight));
+    JScrollPane descriptionScroll = new JScrollPane(description);
+    descriptionScroll.setHorizontalScrollBarPolicy(
+        ScrollPaneConstants.HORIZONTAL_SCROLLBAR_AS_NEEDED);
+    descriptionScroll.setVerticalScrollBarPolicy(ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED);
+    details.add(descriptionScroll, BorderLayout.CENTER);
+    JOptionPane.showMessageDialog(
+        parent, details, "Card Specifications", JOptionPane.PLAIN_MESSAGE);
   }
 
   private void showDeckLists() {
@@ -4232,36 +4885,38 @@ public class ChronoClash extends JFrame {
   }
 
   private JScrollPane buildDeckListView(String owner, CardList deck) {
-    TreeMap<String, Card> cardsByName = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-    Map<String, Integer> counts = new HashMap<>();
-    for (Card card : deck) {
-      cardsByName.put(card.name, card);
-      counts.merge(card.name, 1, Integer::sum);
+    JPanel cards = new JPanel();
+    cards.setLayout(new BoxLayout(cards, BoxLayout.Y_AXIS));
+    cards.setBackground(BOARD_BG);
+    cards.setBorder(new EmptyBorder(10, 10, 10, 10));
+    if (deck.isEmpty()) {
+      JLabel emptyMessage = new JLabel("No cards in this deck.", SwingConstants.CENTER);
+      emptyMessage.setForeground(Color.WHITE);
+      emptyMessage.setAlignmentX(Component.CENTER_ALIGNMENT);
+      cards.add(emptyMessage);
+    } else {
+      for (int start = 0; start < deck.size(); start += 3) {
+        JPanel row = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 8));
+        row.setBackground(BOARD_BG);
+        for (int i = start; i < Math.min(start + 3, deck.size()); i++) {
+          row.add(
+              createCardComponent(
+                  deck.get(i), false, false, false, false, "In " + owner + "'s deck.", null, null));
+        }
+        row.setMaximumSize(new Dimension(Integer.MAX_VALUE, row.getPreferredSize().height));
+        row.setAlignmentX(Component.CENTER_ALIGNMENT);
+        cards.add(row);
+      }
     }
-    StringBuilder text =
-        new StringBuilder(owner).append(" - ").append(deck.size()).append(" cards\n\n");
-    for (Map.Entry<String, Card> entry : cardsByName.entrySet()) {
-      Card card = entry.getValue();
-      text.append(
-          String.format(
-              "%2dx  %-25s  %d mana  %s%n",
-              counts.get(entry.getKey()),
-              card.name,
-              card.cost,
-              card.type == CardType.CREATURE
-                  ? card.attack
-                      + "/"
-                      + card.health
-                      + (card.abilities.isEmpty() ? "" : "  " + card.getKeywordText())
-                  : card.getSpellDescription()));
-    }
-    JTextArea list = new JTextArea(text.toString());
-    list.setEditable(false);
-    list.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
-    list.setForeground(Color.WHITE);
-    list.setBackground(new Color(25, 30, 42));
-    list.setBorder(new EmptyBorder(12, 14, 12, 14));
-    JScrollPane scroll = new JScrollPane(list);
+    cards.setBorder(
+        BorderFactory.createTitledBorder(
+            BorderFactory.createLineBorder(GOLD),
+            owner + " DECK (" + deck.size() + " cards)",
+            TitledBorder.LEFT,
+            TitledBorder.TOP,
+            new Font("SansSerif", Font.BOLD, 12),
+            GOLD));
+    JScrollPane scroll = new JScrollPane(cards);
     scroll.getVerticalScrollBar().setUnitIncrement(16);
     return scroll;
   }
@@ -4296,8 +4951,18 @@ public class ChronoClash extends JFrame {
     }
     if (currentMode == Mode.STORY) {
       boolean won = winner.equals(savedP1Name);
-      if (won && storyChapter < STORY_BATTLES.length && storyUnlockedChapter <= storyChapter) {
-        storyUnlockedChapter = storyChapter + 1;
+      String rewardMessage = "";
+      if (won) {
+        StoryBattle completedBattle = STORY_BATTLES[storyChapter - 1];
+        boolean rewardWasUnlocked =
+            completedBattle.rewardSet == null || isCardSetUnlocked(completedBattle.rewardSet);
+        storyUnlockedChapter = Math.max(storyUnlockedChapter, storyChapter + 1);
+        saveStoryProgress();
+        if (!rewardWasUnlocked) {
+          rewardMessage =
+              "\n\nCARD SET UNLOCKED: "
+                  + completedBattle.rewardSet.toString().replace('_', ' ');
+        }
       }
       if (won && storyChapter == STORY_BATTLES.length) {
         StringList finalOpts = new StringList();
@@ -4307,7 +4972,8 @@ public class ChronoClash extends JFrame {
                 this,
                 "TIMELINE RESTORED!\n\nYou defeated "
                     + STORY_BATTLES[storyChapter - 1].rival
-                    + " and completed all three worlds.",
+                    + " and completed all five worlds."
+                    + rewardMessage,
                 "Story Complete",
                 JOptionPane.DEFAULT_OPTION,
                 JOptionPane.INFORMATION_MESSAGE,
@@ -4326,7 +4992,7 @@ public class ChronoClash extends JFrame {
         int choice =
             JOptionPane.showOptionDialog(
                 this,
-                "CHAPTER " + storyChapter + " COMPLETE!\n\nWinner: " + winner,
+                "CHAPTER " + storyChapter + " COMPLETE!\n\nWinner: " + winner + rewardMessage,
                 "Victory",
                 JOptionPane.DEFAULT_OPTION,
                 JOptionPane.INFORMATION_MESSAGE,
@@ -4519,7 +5185,12 @@ public class ChronoClash extends JFrame {
     String abilityText =
         c.type == CardType.CREATURE
             ? c.getKeywordText()
-            : (c.spellEffect == SpellEffect.AREA_DAMAGE ? "AOE" : "SPELL");
+            : c.spellEffect == SpellEffect.AREA_DAMAGE
+                ? "AOE"
+                : c.spellEffect == SpellEffect.CREATURE_DAMAGE
+                        || c.spellEffect == SpellEffect.CREATURE_HEAL
+                    ? "TARGET"
+                    : "SPELL";
     JLabel abilityLbl = new JLabel(abilityText, SwingConstants.CENTER);
     abilityLbl.setFont(new Font("SansSerif", Font.BOLD, 10));
     if (c.hasAbility(Ability.TAUNT)) abilityLbl.setForeground(new Color(215, 220, 230));
@@ -4534,7 +5205,8 @@ public class ChronoClash extends JFrame {
     if (c.type == CardType.SPELL) {
       String effectText;
       if (c.spellEffect == SpellEffect.AREA_DAMAGE) effectText = c.attack + " DAMAGE";
-      else if (c.spellEffect == SpellEffect.HEAL) effectText = "Heal " + c.health + " HP";
+      else if (c.spellEffect == SpellEffect.HEAL
+          || c.spellEffect == SpellEffect.CREATURE_HEAL) effectText = "Heal " + c.health + " HP";
       else effectText = "Deal " + c.attack + " Dmg";
       JLabel effectLbl = new JLabel(effectText, SwingConstants.CENTER);
       effectLbl.setForeground(Color.WHITE);

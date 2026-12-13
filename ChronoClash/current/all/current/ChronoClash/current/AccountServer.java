@@ -162,6 +162,9 @@ public final class AccountServer {
                 case "/api/result":
                     recordResult(exchange, form);
                     break;
+                case "/api/story-progress":
+                    saveStoryProgress(exchange, form);
+                    break;
                 default:
                     send(exchange, 404, "Not found.");
             }
@@ -187,7 +190,7 @@ public final class AccountServer {
         RANDOM.nextBytes(salt);
         List<String> deck = defaultDeck();
         Account account = new Account(username, salt, hashPassword(password, salt), 0, 0,
-            deck, initialDeckSlots(deck));
+            1, deck, initialDeckSlots(deck));
         accounts.put(username.toLowerCase(java.util.Locale.ROOT), account);
         try {
             persistAccounts();
@@ -229,6 +232,8 @@ public final class AccountServer {
         result.setProperty("username", account.username);
         result.setProperty("wins", Integer.toString(account.wins));
         result.setProperty("losses", Integer.toString(account.losses));
+        result.setProperty(
+            "storyUnlockedChapter", Integer.toString(account.storyUnlockedChapter));
         result.setProperty("deck", String.join(",", account.deck));
         for (int i = 0; i < DECK_SLOT_COUNT; i++) {
             result.setProperty("deckSlot" + (i + 1), String.join(",", account.deckSlots.get(i)));
@@ -247,6 +252,29 @@ public final class AccountServer {
             persistAccounts();
         } catch (IOException e) {
             account.deck = previous;
+            throw e;
+        }
+        send(exchange, 200, "ok");
+    }
+
+    private synchronized void saveStoryProgress(
+            HttpExchange exchange, Map<String, String> form) throws IOException {
+        Account account = authenticatedAccount(exchange);
+        int unlockedChapter;
+        try {
+            unlockedChapter = Integer.parseInt(form.get("unlockedChapter"));
+        } catch (RuntimeException e) {
+            throw new BadRequest("Unlocked story chapter must be a number from 1 to 16.");
+        }
+        if (unlockedChapter < 1 || unlockedChapter > 16) {
+            throw new BadRequest("Unlocked story chapter must be from 1 to 16.");
+        }
+        int previous = account.storyUnlockedChapter;
+        account.storyUnlockedChapter = Math.max(previous, unlockedChapter);
+        try {
+            if (account.storyUnlockedChapter != previous) persistAccounts();
+        } catch (IOException e) {
+            account.storyUnlockedChapter = previous;
             throw e;
         }
         send(exchange, 200, "ok");
@@ -408,6 +436,11 @@ public final class AccountServer {
                 byte[] hash = Base64.getDecoder().decode(properties.getProperty(prefix + "hash"));
                 int wins = Integer.parseInt(properties.getProperty(prefix + "wins", "0"));
                 int losses = Integer.parseInt(properties.getProperty(prefix + "losses", "0"));
+                int storyUnlockedChapter =
+                    Integer.parseInt(properties.getProperty(prefix + "storyUnlockedChapter", "1"));
+                if (storyUnlockedChapter < 1 || storyUnlockedChapter > 16) {
+                    throw new IllegalArgumentException("Invalid story progress.");
+                }
                 List<String> deck = parseDeck(properties.getProperty(prefix + "deck"));
                 List<List<String>> deckSlots = new ArrayList<>();
                 for (int slot = 1; slot <= DECK_SLOT_COUNT; slot++) {
@@ -417,7 +450,8 @@ public final class AccountServer {
                     else deckSlots.add(parseDeck(savedSlot));
                 }
                 accounts.put(name.toLowerCase(java.util.Locale.ROOT),
-                    new Account(name, salt, hash, wins, losses, deck, deckSlots));
+                    new Account(
+                        name, salt, hash, wins, losses, storyUnlockedChapter, deck, deckSlots));
             } catch (RuntimeException e) {
                 throw new IOException("Invalid account data entry: " + id, e);
             }
@@ -434,6 +468,8 @@ public final class AccountServer {
             properties.setProperty(prefix + "hash", Base64.getEncoder().encodeToString(account.passwordHash));
             properties.setProperty(prefix + "wins", Integer.toString(account.wins));
             properties.setProperty(prefix + "losses", Integer.toString(account.losses));
+            properties.setProperty(
+                prefix + "storyUnlockedChapter", Integer.toString(account.storyUnlockedChapter));
             properties.setProperty(prefix + "deck", String.join(",", account.deck));
             for (int i = 0; i < DECK_SLOT_COUNT; i++) {
                 properties.setProperty(prefix + "deckSlot" + (i + 1), String.join(",", account.deckSlots.get(i)));
@@ -496,16 +532,19 @@ public final class AccountServer {
         final byte[] passwordHash;
         int wins;
         int losses;
+        int storyUnlockedChapter;
         List<String> deck;
         List<List<String>> deckSlots;
 
         Account(String username, byte[] salt, byte[] passwordHash, int wins, int losses,
+                int storyUnlockedChapter,
                 List<String> deck, List<List<String>> deckSlots) {
             this.username = username;
             this.salt = salt;
             this.passwordHash = passwordHash;
             this.wins = wins;
             this.losses = losses;
+            this.storyUnlockedChapter = storyUnlockedChapter;
             this.deck = deck;
             this.deckSlots = deckSlots;
         }

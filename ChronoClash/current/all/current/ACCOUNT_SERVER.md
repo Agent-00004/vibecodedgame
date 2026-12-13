@@ -1,8 +1,10 @@
 # ChronoClash online accounts
 
 The account service stores usernames, salted PBKDF2 password hashes, saved 40-card
-decks, and win/loss totals. Session tokens are held in memory and expire after
-12 hours; users sign in again after a server restart or expiration.
+decks, win/loss totals, and story unlock progress. Story progress is synced to the
+account after each story victory and follows the account across devices. Session
+tokens are held in memory and expire after 12 hours; users sign in again after a
+server restart or expiration.
 
 ## Run the account service
 
@@ -53,11 +55,14 @@ java -Dchronoclash.api.url=https://accounts.example.com \
 ```
 
 The game rejects non-HTTPS account URLs unless the hostname is `localhost`,
-`127.0.0.1`, or `::1`. No password or account data is written to the game
-client's local files.
+`127.0.0.1`, or `::1`. Passwords, decks, and account profiles are not written to
+the game client's local files. Story unlock progress from earlier game versions
+is imported from this device at sign-in and then stored with the account.
 
 New accounts start with a 40-card deck and five account-synced deck slots. The
 Deck Builder can load and save each slot, and includes a starter deck for every
-set. Confirming a custom account deck saves it as the active account deck; wins
-and losses are recorded when a match ends. The current progress counter includes
-matches played against the computer, local pass-and-play, or online opponents.
+unlocked set. Confirming a custom account deck saves it as the active account
+deck; wins and losses are recorded when a match ends. Story unlock progress is
+account-specific; existing account files without story progress start at chapter
+1. The current progress counter includes matches played against the computer,
+local pass-and-play, or online opponents.
