@@ -15,7 +15,7 @@ import javax.swing.border.*;
 public class ChronoClash extends JFrame {
 
   // ==================== EXPANDED GAME CONSTANTS ====================
-  static final String VERSION = "1.1.1";
+  static final String VERSION = "1.2.0";
   static final int MAX_HP = 40;
   static final int MAX_MANA = 10;
   static final int MAX_BOARD = 6;
@@ -120,7 +120,8 @@ public class ChronoClash extends JFrame {
     RUSH,
     LIFESTEAL,
     POISON,
-    TRAMPLE
+    PIERCING,
+    OVERWHELM
   }
 
   enum Rarity {
@@ -230,9 +231,12 @@ public class ChronoClash extends JFrame {
       case POISON:
         return "POISON: Any amount of combat damage dealt by this creature instantly destroys the"
                    + " target creature.";
-      case TRAMPLE:
-        return "TRAMPLE: When this creature destroys an enemy creature in combat, excess attack"
+      case PIERCING:
+        return "PIERCING: When this creature destroys an enemy creature in combat, excess attack"
                    + " damage also hits the enemy hero.";
+      case OVERWHELM:
+        return "OVERWHELM: This creature can attack the enemy hero or any enemy creature, ignoring"
+                   + " TAUNT.";
       default:
         return "Standard unit with no special keyword effects.";
     }
@@ -613,6 +617,10 @@ public class ChronoClash extends JFrame {
       return Rarity.MYTHIC;
     }
 
+    private static Ability deserializeAbility(String name) {
+      return "TRAMPLE".equals(name) ? Ability.PIERCING : Ability.valueOf(name);
+    }
+
     boolean hasAbility(Ability ability) {
       return abilities.contains(ability);
     }
@@ -692,7 +700,9 @@ public class ChronoClash extends JFrame {
           p.size() >= 11 ? Rarity.valueOf(p.get(10)) : defaultRarity(Integer.parseInt(p.get(3)));
       String[] rawAbilities = p.get(2).split("\\+");
       Ability[] abilities = new Ability[rawAbilities.length];
-      for (int i = 0; i < rawAbilities.length; i++) abilities[i] = Ability.valueOf(rawAbilities[i]);
+      for (int i = 0; i < rawAbilities.length; i++) {
+        abilities[i] = deserializeAbility(rawAbilities[i]);
+      }
       Card c =
           new Card(
               p.get(0),
@@ -806,12 +816,21 @@ public class ChronoClash extends JFrame {
         8,
         7,
         Ability.RUSH,
-        Ability.TRAMPLE);
+        Ability.PIERCING);
     list.add(new Card("Abyssal Reaper", CardType.CREATURE, Ability.LIFESTEAL, 8, 7, 8));
     list.add(new Card("Cataclysm", CardType.SPELL, Ability.NONE, 8, 9, 0));
     list.add(new Card("Eternity Colossal", CardType.CREATURE, Ability.TAUNT, 9, 8, 12));
     list.add(new Card("Apocalypse Ray", CardType.SPELL, Ability.NONE, 9, 11, 0));
-    list.add(new Card("Omega Singularity", CardType.CREATURE, Ability.RUSH, 10, 12, 12));
+    addCreature(
+        list,
+        "Omega Singularity",
+        CardSet.CORE,
+        Rarity.MYTHIC,
+        10,
+        12,
+        12,
+        Ability.RUSH,
+        Ability.OVERWHELM);
 
     addCreature(list, "Sandglass Scout", CardSet.CORE, Rarity.COMMON, 1, 1, 2, Ability.RUSH);
     addCreature(list, "Tidewall Defender", CardSet.CORE, Rarity.COMMON, 2, 1, 5, Ability.TAUNT);
@@ -937,7 +956,8 @@ public class ChronoClash extends JFrame {
         7,
         Ability.TAUNT,
         Ability.RUSH,
-        Ability.TRAMPLE);
+        Ability.PIERCING,
+        Ability.OVERWHELM);
     addSpell(list, "Parallax Surge", CardSet.RIFTBORN, Rarity.EPIC, SpellEffect.HEAL, 7, 12);
     addCreature(
         list,
@@ -970,7 +990,7 @@ public class ChronoClash extends JFrame {
         3,
         4,
         Ability.RUSH,
-        Ability.TRAMPLE);
+        Ability.PIERCING);
     addSpell(
         list, "Fold Space", CardSet.RIFTBORN, Rarity.UNCOMMON, SpellEffect.DIRECT_DAMAGE, 3, 4);
     addCreature(list, "Voidglass Basilisk", CardSet.RIFTBORN, Rarity.RARE, 6, 5, 5, Ability.POISON);
@@ -984,7 +1004,7 @@ public class ChronoClash extends JFrame {
         9,
         Ability.TAUNT,
         Ability.LIFESTEAL,
-        Ability.TRAMPLE);
+        Ability.PIERCING);
     addSpell(
         list, "Collapse the Rift", CardSet.RIFTBORN, Rarity.MYTHIC, SpellEffect.AREA_DAMAGE, 10, 6);
     addCreature(list, "Rift Revenant", CardSet.RIFTBORN, Rarity.COMMON, 2, 1, 3, Ability.LIFESTEAL);
@@ -1055,7 +1075,16 @@ public class ChronoClash extends JFrame {
         Ability.POISON);
     addSpell(list, "Overclock", CardSet.CLOCKWORK, Rarity.RARE, SpellEffect.DIRECT_DAMAGE, 4, 6);
     addSpell(list, "Gearstorm", CardSet.CLOCKWORK, Rarity.RARE, SpellEffect.AREA_DAMAGE, 6, 2);
-    addCreature(list, "Clockwork Phoenix", CardSet.CLOCKWORK, Rarity.RARE, 6, 6, 4, Ability.RUSH);
+    addCreature(
+        list,
+        "Clockwork Phoenix",
+        CardSet.CLOCKWORK,
+        Rarity.RARE,
+        6,
+        6,
+        4,
+        Ability.RUSH,
+        Ability.OVERWHELM);
     addCreature(
         list,
         "Chrono-Engine",
@@ -1077,7 +1106,7 @@ public class ChronoClash extends JFrame {
         8,
         Ability.TAUNT,
         Ability.RUSH,
-        Ability.TRAMPLE);
+        Ability.PIERCING);
     addSpell(
         list, "Factory Catastrophe", CardSet.CLOCKWORK, Rarity.EPIC, SpellEffect.AREA_DAMAGE, 8, 4);
     addCreature(
@@ -1130,7 +1159,7 @@ public class ChronoClash extends JFrame {
         10,
         Ability.RUSH,
         Ability.LIFESTEAL,
-        Ability.TRAMPLE);
+        Ability.PIERCING);
     addSpell(list, "Rebuild the Age", CardSet.CLOCKWORK, Rarity.COMMON, SpellEffect.HEAL, 2, 4);
 
     // Last Hour Set
@@ -1221,7 +1250,7 @@ public class ChronoClash extends JFrame {
         6,
         Ability.RUSH,
         Ability.LIFESTEAL,
-        Ability.TRAMPLE);
+        Ability.PIERCING);
     addSpell(list, "Dawn Reborn", CardSet.LAST_HOUR, Rarity.EPIC, SpellEffect.HEAL, 7, 12);
     addCreature(
         list,
@@ -1269,7 +1298,8 @@ public class ChronoClash extends JFrame {
         8,
         Ability.RUSH,
         Ability.POISON,
-        Ability.TRAMPLE);
+        Ability.PIERCING,
+        Ability.OVERWHELM);
     addSpell(list, "Afterglow", CardSet.LAST_HOUR, Rarity.COMMON, SpellEffect.DIRECT_DAMAGE, 3, 4);
 
     // Abyssal Tide Set
@@ -1301,7 +1331,17 @@ public class ChronoClash extends JFrame {
     addSpell(list, "Ocean's Wrath", CardSet.ABYSSAL_TIDE, Rarity.RARE, SpellEffect.DIRECT_DAMAGE, 6, 1);
     addSpell(list, "Leviathan's Grace", CardSet.ABYSSAL_TIDE, Rarity.EPIC, SpellEffect.CREATURE_HEAL, 6, 1);
     addSpell(list, "World Tide", CardSet.ABYSSAL_TIDE, Rarity.EPIC, SpellEffect.AREA_DAMAGE, 7, 1);
-    addCreature(list, "Abyssal Sovereign", CardSet.ABYSSAL_TIDE, Rarity.MYTHIC, 9, 8, 10, Ability.TAUNT, Ability.POISON);
+    addCreature(
+        list,
+        "Abyssal Sovereign",
+        CardSet.ABYSSAL_TIDE,
+        Rarity.MYTHIC,
+        9,
+        8,
+        10,
+        Ability.TAUNT,
+        Ability.POISON,
+        Ability.OVERWHELM);
     addSpell(list, "Drowned World", CardSet.ABYSSAL_TIDE, Rarity.MYTHIC, SpellEffect.CREATURE_DAMAGE, 8, 1);
 
     // Astral Forge Set
@@ -1325,7 +1365,7 @@ public class ChronoClash extends JFrame {
     addCreature(list, "Eclipse Drake", CardSet.ASTRAL_FORGE, Rarity.RARE, 5, 5, 5, Ability.LIFESTEAL);
     addCreature(list, "Astral Navigator", CardSet.ASTRAL_FORGE, Rarity.EPIC, 6, 4, 8, Ability.RUSH);
     addSpell(list, "Falling Stars", CardSet.ASTRAL_FORGE, Rarity.EPIC, SpellEffect.AREA_DAMAGE, 6, 1);
-    addCreature(list, "Forgeheart Colossus", CardSet.ASTRAL_FORGE, Rarity.EPIC, 7, 6, 9, Ability.TAUNT, Ability.TRAMPLE);
+    addCreature(list, "Forgeheart Colossus", CardSet.ASTRAL_FORGE, Rarity.EPIC, 7, 6, 9, Ability.TAUNT, Ability.PIERCING);
     addSpell(list, "Galactic Renewal", CardSet.ASTRAL_FORGE, Rarity.EPIC, SpellEffect.HEAL, 6, 1);
     addCreature(list, "Void Miner", CardSet.ASTRAL_FORGE, Rarity.COMMON, 2, 2, 3, Ability.LIFESTEAL);
     addSpell(list, "Gravity Well", CardSet.ASTRAL_FORGE, Rarity.UNCOMMON, SpellEffect.CREATURE_DAMAGE, 4, 1);
@@ -1333,7 +1373,17 @@ public class ChronoClash extends JFrame {
     addSpell(list, "Astral Detonation", CardSet.ASTRAL_FORGE, Rarity.RARE, SpellEffect.CREATURE_DAMAGE, 6, 1);
     addSpell(list, "Heaven's Embrace", CardSet.ASTRAL_FORGE, Rarity.EPIC, SpellEffect.CREATURE_HEAL, 6, 1);
     addSpell(list, "Endless Constellation", CardSet.ASTRAL_FORGE, Rarity.EPIC, SpellEffect.AREA_DAMAGE, 7, 1);
-    addCreature(list, "The Starforge", CardSet.ASTRAL_FORGE, Rarity.MYTHIC, 9, 9, 9, Ability.TAUNT, Ability.LIFESTEAL);
+    addCreature(
+        list,
+        "The Starforge",
+        CardSet.ASTRAL_FORGE,
+        Rarity.MYTHIC,
+        9,
+        9,
+        9,
+        Ability.TAUNT,
+        Ability.LIFESTEAL,
+        Ability.OVERWHELM);
     addSpell(list, "Birth of a Star", CardSet.ASTRAL_FORGE, Rarity.MYTHIC, SpellEffect.CREATURE_DAMAGE, 8, 1);
 
     // Mana cost anchors each card's stat budget; stronger keywords trade away raw stats.
@@ -1375,8 +1425,11 @@ public class ChronoClash extends JFrame {
           case POISON:
             keywordCost += 2.0;
             break;
-          case TRAMPLE:
+          case PIERCING:
             keywordCost += 1.5;
+            break;
+          case OVERWHELM:
+            keywordCost += 2.5;
             break;
           default:
             break;
@@ -1612,7 +1665,8 @@ public class ChronoClash extends JFrame {
       if (card.hasAbility(Ability.RUSH)) score += 1.2;
       if (card.hasAbility(Ability.LIFESTEAL)) score += 1.0;
       if (card.hasAbility(Ability.POISON)) score += 1.3;
-      if (card.hasAbility(Ability.TRAMPLE)) score += 1.2;
+      if (card.hasAbility(Ability.PIERCING)) score += 1.2;
+      if (card.hasAbility(Ability.OVERWHELM)) score += 2.0;
     } else if (card.spellEffect == SpellEffect.AREA_DAMAGE) {
       score += 2.2;
     } else if (card.spellEffect == SpellEffect.DIRECT_DAMAGE) {
@@ -1838,7 +1892,7 @@ public class ChronoClash extends JFrame {
               g2.fill(tri);
               break;
             }
-          case TRAMPLE:
+          case PIERCING:
             {
               g2.setColor(new Color(255, 145, 70));
               g2.fillOval(cx - 10, cy - 8, 15, 15);
@@ -1846,6 +1900,16 @@ public class ChronoClash extends JFrame {
               g2.setStroke(new BasicStroke(2.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
               g2.drawLine(cx - 15, cy + 10, cx - 5, cy + 10);
               g2.drawLine(cx - 12, cy + 14, cx + 1, cy + 14);
+              break;
+            }
+          case OVERWHELM:
+            {
+              g2.setColor(new Color(187, 143, 206));
+              g2.setStroke(new BasicStroke(3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+              g2.drawLine(cx - 13, cy + 10, cx + 11, cy - 10);
+              g2.drawLine(cx + 2, cy - 10, cx + 11, cy - 10);
+              g2.drawLine(cx + 11, cy - 10, cx + 11, cy - 1);
+              g2.drawLine(cx - 13, cy - 10, cx + 11, cy + 10);
               break;
             }
           case POISON:
@@ -2179,7 +2243,7 @@ public class ChronoClash extends JFrame {
                   lastEvent = "ERROR";
                   return false;
                 }
-                if (opp.hasTaunt()) {
+                if (opp.hasTaunt() && !attacker.hasAbility(Ability.OVERWHELM)) {
                   lastLog = "A creature with TAUNT is blocking the enemy hero!";
                   lastEvent = "ERROR";
                   return false;
@@ -2197,7 +2261,9 @@ public class ChronoClash extends JFrame {
                 return true;
               } else if (targetIdx >= 0 && targetIdx < opp.board.size()) {
                 Card defender = opp.board.get(targetIdx);
-                if (opp.hasTaunt() && !defender.hasAbility(Ability.TAUNT)) {
+                if (opp.hasTaunt()
+                    && !attacker.hasAbility(Ability.OVERWHELM)
+                    && !defender.hasAbility(Ability.TAUNT)) {
                   lastLog = "You must attack a creature with TAUNT first!";
                   lastEvent = "ERROR";
                   return false;
@@ -2219,11 +2285,11 @@ public class ChronoClash extends JFrame {
                   attacker.health = 0;
                   msg += " (Defender Poison)";
                 }
-                if (attacker.hasAbility(Ability.TRAMPLE)
+                if (attacker.hasAbility(Ability.PIERCING)
                     && defender.health <= 0
                     && excessDamage > 0) {
                   opp.hp -= excessDamage;
-                  msg += " (Trample: " + excessDamage + " damage to " + opp.name + ")";
+                  msg += " (Piercing: " + excessDamage + " damage to " + opp.name + ")";
                 }
                 if (defender.health <= 0) {
                   opp.board.remove(targetIdx);
@@ -2878,7 +2944,8 @@ public class ChronoClash extends JFrame {
       addKeywordEntry(entries, "RUSH", getAbilityDefinition(Ability.RUSH));
       addKeywordEntry(entries, "LIFESTEAL", getAbilityDefinition(Ability.LIFESTEAL));
       addKeywordEntry(entries, "POISON", getAbilityDefinition(Ability.POISON));
-      addKeywordEntry(entries, "TRAMPLE", getAbilityDefinition(Ability.TRAMPLE));
+      addKeywordEntry(entries, "PIERCING", getAbilityDefinition(Ability.PIERCING));
+      addKeywordEntry(entries, "OVERWHELM", getAbilityDefinition(Ability.OVERWHELM));
       addKeywordEntry(entries, "AOE", "Deals the listed damage to all enemy creatures.");
       JScrollPane scroll = new JScrollPane(entries);
       scroll.setBorder(null);
@@ -4149,7 +4216,8 @@ public class ChronoClash extends JFrame {
       if (engine.isGameOver()) break;
       Card attacker = com.board.get(i);
       if (!attacker.canAttack) continue;
-      boolean mustHitTaunt = human.hasTaunt();
+      boolean mustHitTaunt =
+          human.hasTaunt() && !attacker.hasAbility(Ability.OVERWHELM);
       boolean rushRestricted = attacker.summonedThisTurn && attacker.hasAbility(Ability.RUSH);
       if (comDifficulty == Difficulty.EASY) {
         IntList validTargets = new IntList();
@@ -4185,11 +4253,11 @@ public class ChronoClash extends JFrame {
         }
       } else {
         int totalReadyFaceDmg = 0;
-        if (!mustHitTaunt) {
-          for (Card c : com.board) {
-            if (c.canAttack && !(c.summonedThisTurn && c.hasAbility(Ability.RUSH))) {
-              totalReadyFaceDmg += c.attack;
-            }
+        for (Card c : com.board) {
+          if (c.canAttack
+              && !(c.summonedThisTurn && c.hasAbility(Ability.RUSH))
+              && (!human.hasTaunt() || c.hasAbility(Ability.OVERWHELM))) {
+            totalReadyFaceDmg += c.attack;
           }
         }
         if (!mustHitTaunt && !rushRestricted && totalReadyFaceDmg >= human.hp) {
@@ -4535,14 +4603,21 @@ public class ChronoClash extends JFrame {
     for (int i = 0; i < oppBoard.size(); i++) {
       final int idx = i;
       Card c = oppBoard.get(i);
+      boolean selectedCanOverwhelm =
+          selectedAttackerIdx >= 0
+              && selectedAttackerIdx < myBoard.size()
+              && myBoard.get(selectedAttackerIdx).hasAbility(Ability.OVERWHELM);
       boolean validTarget =
           isMyTurn
               && !isOver
               && selectedAttackerIdx != -1
-              && (!oppHasTaunt || c.hasAbility(Ability.TAUNT));
+              && (!oppHasTaunt || c.hasAbility(Ability.TAUNT) || selectedCanOverwhelm);
       validTarget = validTarget && gameplayEnabled;
       String note = "";
-      if (selectedAttackerIdx != -1 && oppHasTaunt && !c.hasAbility(Ability.TAUNT)) {
+      if (selectedAttackerIdx != -1
+          && oppHasTaunt
+          && !c.hasAbility(Ability.TAUNT)
+          && !selectedCanOverwhelm) {
         note = "Blocked by an enemy TAUNT creature!";
       }
       JPanel cardUI =
@@ -4574,7 +4649,9 @@ public class ChronoClash extends JFrame {
       String note =
           canAct
               ? (isSelected
-                  ? "SELECTED: Click an enemy target or Attack Hero."
+                  ? c.hasAbility(Ability.OVERWHELM)
+                      ? "OVERWHELM: Ignore TAUNT and attack any enemy creature or hero."
+                      : "SELECTED: Click an enemy target or Attack Hero."
                   : "Left-click to select this attacker.")
               : "Cannot attack until your next turn.";
       JPanel cardUI =
@@ -4667,10 +4744,10 @@ public class ChronoClash extends JFrame {
     if (isMyTurn
         && !isOver
         && selectedAttackerIdx != -1
-        && selectedAttackerIdx < myBoard.size()
-        && !oppHasTaunt) {
+        && selectedAttackerIdx < myBoard.size()) {
       Card sel = myBoard.get(selectedAttackerIdx);
-      if (!(sel.summonedThisTurn && sel.hasAbility(Ability.RUSH))) {
+      if ((!oppHasTaunt || sel.hasAbility(Ability.OVERWHELM))
+          && !(sel.summonedThisTurn && sel.hasAbility(Ability.RUSH))) {
         canHitFace = true;
       }
     }
@@ -5197,7 +5274,9 @@ public class ChronoClash extends JFrame {
     else if (c.hasAbility(Ability.RUSH)) abilityLbl.setForeground(new Color(241, 196, 15));
     else if (c.hasAbility(Ability.LIFESTEAL)) abilityLbl.setForeground(new Color(255, 105, 180));
     else if (c.hasAbility(Ability.POISON)) abilityLbl.setForeground(new Color(46, 204, 113));
-    else if (c.hasAbility(Ability.TRAMPLE)) abilityLbl.setForeground(new Color(255, 145, 70));
+    else if (c.hasAbility(Ability.PIERCING)) abilityLbl.setForeground(new Color(255, 145, 70));
+    else if (c.hasAbility(Ability.OVERWHELM))
+      abilityLbl.setForeground(new Color(187, 143, 206));
     else if (c.spellEffect == SpellEffect.AREA_DAMAGE)
       abilityLbl.setForeground(new Color(241, 196, 15));
     else abilityLbl.setForeground(Color.LIGHT_GRAY);
