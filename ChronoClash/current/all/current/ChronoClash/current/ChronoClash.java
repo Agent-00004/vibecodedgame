@@ -15,7 +15,7 @@ import javax.swing.border.*;
 public class ChronoClash extends JFrame {
 
   // ==================== EXPANDED GAME CONSTANTS ====================
-  static final String VERSION = "1.2.0";
+  static final String VERSION = "1.3.0";
   static final int MAX_HP = 40;
   static final int MAX_MANA = 10;
   static final int MAX_BOARD = 6;
@@ -94,7 +94,8 @@ public class ChronoClash extends JFrame {
   // ==================== MODELS ====================
   enum CardType {
     CREATURE,
-    SPELL
+    SPELL,
+    UPGRADE
   }
 
   enum CardSet {
@@ -111,7 +112,8 @@ public class ChronoClash extends JFrame {
     HEAL,
     AREA_DAMAGE,
     CREATURE_DAMAGE,
-    CREATURE_HEAL
+    CREATURE_HEAL,
+    CREATURE_UPGRADE
   }
 
   enum Ability {
@@ -532,8 +534,8 @@ public class ChronoClash extends JFrame {
     final EnumSet<Ability> abilities;
     final Rarity rarity;
     final int cost;
-    final int attack;
-    final int maxHealth;
+    int attack;
+    int maxHealth;
     int health;
     boolean canAttack;
     boolean summonedThisTurn;
@@ -630,7 +632,7 @@ public class ChronoClash extends JFrame {
     }
 
     String getKeywordText() {
-      if (abilities.isEmpty()) return type == CardType.CREATURE ? "CREATURE" : "SPELL";
+      if (abilities.isEmpty()) return type.name();
       StringBuilder result = new StringBuilder();
       for (Ability ability : abilities) {
         if (result.length() > 0) result.append(" + ");
@@ -730,6 +732,12 @@ public class ChronoClash extends JFrame {
           return "Deals " + attack + " damage to a target enemy creature.";
         case CREATURE_HEAL:
           return "Restores " + health + " HP to a target friendly creature.";
+        case CREATURE_UPGRADE:
+          return "Gives a friendly creature +"
+              + attack
+              + " ATK and +"
+              + health
+              + " max HP, then restores that much HP.";
         default:
           return "Deals " + attack + " direct damage to the enemy hero.";
       }
@@ -755,6 +763,11 @@ public class ChronoClash extends JFrame {
               .append(getAbilityDefinition(ability))
               .append("</span><br>");
         }
+      } else if (type == CardType.UPGRADE) {
+        sb.append("<b>Type:</b> Upgrade<br><br>")
+            .append("<span style='color:#A9DFBF;'>")
+            .append(getSpellDescription())
+            .append("</span>");
       } else {
         sb.append("<b>Type:</b> ")
             .append(
@@ -833,9 +846,9 @@ public class ChronoClash extends JFrame {
         Ability.OVERWHELM);
 
     addCreature(list, "Sandglass Scout", CardSet.CORE, Rarity.COMMON, 1, 1, 2, Ability.RUSH);
-    addCreature(list, "Tidewall Defender", CardSet.CORE, Rarity.COMMON, 2, 1, 5, Ability.TAUNT);
+    addCreature(list, "Tidewall Defender", CardSet.CORE, Rarity.COMMON, 2, 1, 5, Ability.LIFESTEAL);
     addSpell(
-        list, "Temporal Spark", CardSet.CORE, Rarity.UNCOMMON, SpellEffect.DIRECT_DAMAGE, 2, 3);
+        list, "Temporal Spark", CardSet.CORE, Rarity.UNCOMMON, SpellEffect.CREATURE_DAMAGE, 2, 3);
     addCreature(
         list, "Dawnfang", CardSet.CORE, Rarity.RARE, 4, 4, 3, Ability.RUSH, Ability.LIFESTEAL);
     addSpell(list, "Hour of Reckoning", CardSet.CORE, Rarity.EPIC, SpellEffect.AREA_DAMAGE, 6, 2);
@@ -849,6 +862,16 @@ public class ChronoClash extends JFrame {
         9,
         Ability.TAUNT,
         Ability.LIFESTEAL);
+    addUpgrade(list, "Sandglass Edge", CardSet.CORE, Rarity.COMMON, 1, 2, 1);
+    addCreature(list, "Minute Duelist", CardSet.CORE, Rarity.COMMON, 2, 2, 2, Ability.POISON);
+    addSpell(list, "Second Chance", CardSet.CORE, Rarity.COMMON, SpellEffect.CREATURE_HEAL, 2, 1);
+    addUpgrade(list, "Hourkeeper's Plate", CardSet.CORE, Rarity.UNCOMMON, 2, 1, 2);
+    addCreature(list, "Era Sentinel", CardSet.CORE, Rarity.UNCOMMON, 3, 2, 5, Ability.LIFESTEAL);
+    addSpell(list, "Fractured Future", CardSet.CORE, Rarity.UNCOMMON, SpellEffect.DIRECT_DAMAGE, 3, 1);
+    addUpgrade(list, "Paradox Engine", CardSet.CORE, Rarity.RARE, 4, 2, 3);
+    addCreature(list, "Timeline Stalker", CardSet.CORE, Rarity.RARE, 4, 4, 3, Ability.PIERCING);
+    addSpell(list, "Chrono Surge", CardSet.CORE, Rarity.RARE, SpellEffect.AREA_DAMAGE, 4, 1);
+    addUpgrade(list, "Crown of the First Moment", CardSet.CORE, Rarity.EPIC, 6, 3, 4);
 
     // Riftborn Set
     list.add(
@@ -908,7 +931,7 @@ public class ChronoClash extends JFrame {
         Ability.RUSH,
         Ability.POISON);
     addCreature(
-        list, "Riftway Guardian", CardSet.RIFTBORN, Rarity.UNCOMMON, 3, 2, 6, Ability.TAUNT);
+        list, "Riftway Guardian", CardSet.RIFTBORN, Rarity.UNCOMMON, 3, 2, 6, Ability.LIFESTEAL);
     addSpell(
         list, "Crack the Veil", CardSet.RIFTBORN, Rarity.UNCOMMON, SpellEffect.AREA_DAMAGE, 4, 1);
     addSpell(list, "Borrowed Moment", CardSet.RIFTBORN, Rarity.UNCOMMON, SpellEffect.HEAL, 4, 6);
@@ -1008,6 +1031,17 @@ public class ChronoClash extends JFrame {
     addSpell(
         list, "Collapse the Rift", CardSet.RIFTBORN, Rarity.MYTHIC, SpellEffect.AREA_DAMAGE, 10, 6);
     addCreature(list, "Rift Revenant", CardSet.RIFTBORN, Rarity.COMMON, 2, 1, 3, Ability.LIFESTEAL);
+    addUpgrade(list, "Riftglass Blade", CardSet.RIFTBORN, Rarity.COMMON, 1, 2, 1);
+    addCreature(list, "Glitch Prowler", CardSet.RIFTBORN, Rarity.COMMON, 2, 2, 2, Ability.LIFESTEAL);
+    addSpell(list, "Shard Volley", CardSet.RIFTBORN, Rarity.COMMON, SpellEffect.CREATURE_DAMAGE, 2, 1);
+    addUpgrade(list, "Phasewoven Mantle", CardSet.RIFTBORN, Rarity.UNCOMMON, 2, 1, 2);
+    addCreature(list, "Riftwall Brute", CardSet.RIFTBORN, Rarity.UNCOMMON, 3, 2, 5, Ability.POISON);
+    addSpell(
+        list, "Echoing Rupture", CardSet.RIFTBORN, Rarity.UNCOMMON, SpellEffect.CREATURE_DAMAGE, 3, 1);
+    addUpgrade(list, "Reality Anchor", CardSet.RIFTBORN, Rarity.RARE, 4, 2, 3);
+    addCreature(list, "Fracture Adept", CardSet.RIFTBORN, Rarity.RARE, 4, 4, 3, Ability.LIFESTEAL);
+    addSpell(list, "Collapse Protocol", CardSet.RIFTBORN, Rarity.RARE, SpellEffect.DIRECT_DAMAGE, 4, 1);
+    addUpgrade(list, "Shard of Many Worlds", CardSet.RIFTBORN, Rarity.EPIC, 6, 3, 4);
 
     // Clockwork Set
     list.add(
@@ -1161,6 +1195,18 @@ public class ChronoClash extends JFrame {
         Ability.LIFESTEAL,
         Ability.PIERCING);
     addSpell(list, "Rebuild the Age", CardSet.CLOCKWORK, Rarity.COMMON, SpellEffect.HEAL, 2, 4);
+    addUpgrade(list, "Clockwork Armature", CardSet.CLOCKWORK, Rarity.COMMON, 1, 2, 1);
+    addCreature(list, "Tinbolt Runner", CardSet.CLOCKWORK, Rarity.COMMON, 2, 2, 2, Ability.LIFESTEAL);
+    addSpell(list, "Scrap Barrage", CardSet.CLOCKWORK, Rarity.COMMON, SpellEffect.AREA_DAMAGE, 2, 1);
+    addUpgrade(list, "Springloaded Greaves", CardSet.CLOCKWORK, Rarity.UNCOMMON, 2, 2, 1);
+    addCreature(list, "Foundry Bulwark", CardSet.CLOCKWORK, Rarity.UNCOMMON, 3, 2, 5, Ability.POISON);
+    addSpell(
+        list, "Clockwork Renewal", CardSet.CLOCKWORK, Rarity.UNCOMMON, SpellEffect.CREATURE_HEAL, 3, 1);
+    addUpgrade(list, "Aetheric Plating", CardSet.CLOCKWORK, Rarity.RARE, 4, 1, 4);
+    addCreature(list, "Gearbound Champion", CardSet.CLOCKWORK, Rarity.RARE, 4, 4, 3, Ability.PIERCING);
+    addSpell(
+        list, "Precision Overdrive", CardSet.CLOCKWORK, Rarity.RARE, SpellEffect.CREATURE_DAMAGE, 4, 1);
+    addUpgrade(list, "Grandmaster's Toolkit", CardSet.CLOCKWORK, Rarity.EPIC, 6, 4, 3);
 
     // Last Hour Set
     list.add(
@@ -1239,7 +1285,7 @@ public class ChronoClash extends JFrame {
         6,
         Ability.LIFESTEAL,
         Ability.TAUNT);
-    addSpell(list, "Nightfall", CardSet.LAST_HOUR, Rarity.EPIC, SpellEffect.AREA_DAMAGE, 7, 3);
+    addSpell(list, "Nightfall", CardSet.LAST_HOUR, Rarity.EPIC, SpellEffect.CREATURE_DAMAGE, 7, 3);
     addCreature(
         list,
         "The Last Cavalier",
@@ -1301,6 +1347,18 @@ public class ChronoClash extends JFrame {
         Ability.PIERCING,
         Ability.OVERWHELM);
     addSpell(list, "Afterglow", CardSet.LAST_HOUR, Rarity.COMMON, SpellEffect.DIRECT_DAMAGE, 3, 4);
+    addUpgrade(list, "Candlelit Blade", CardSet.LAST_HOUR, Rarity.COMMON, 1, 2, 1);
+    addCreature(list, "Cinder Page", CardSet.LAST_HOUR, Rarity.COMMON, 2, 2, 2, Ability.RUSH);
+    addSpell(list, "Ember Burst", CardSet.LAST_HOUR, Rarity.COMMON, SpellEffect.CREATURE_DAMAGE, 2, 1);
+    addUpgrade(list, "Mourner's Shroud", CardSet.LAST_HOUR, Rarity.UNCOMMON, 2, 1, 2);
+    addCreature(list, "Graveward Guardian", CardSet.LAST_HOUR, Rarity.UNCOMMON, 3, 2, 5, Ability.TAUNT);
+    addSpell(
+        list, "Borrowed Dawn", CardSet.LAST_HOUR, Rarity.UNCOMMON, SpellEffect.CREATURE_HEAL, 3, 1);
+    addUpgrade(list, "Last Stand Insignia", CardSet.LAST_HOUR, Rarity.RARE, 4, 3, 2);
+    addCreature(list, "Ashen Reaver", CardSet.LAST_HOUR, Rarity.RARE, 4, 4, 3, Ability.RUSH);
+    addSpell(
+        list, "Final Reckoning", CardSet.LAST_HOUR, Rarity.RARE, SpellEffect.CREATURE_DAMAGE, 4, 1);
+    addUpgrade(list, "Hour's Final Gift", CardSet.LAST_HOUR, Rarity.EPIC, 6, 2, 5);
 
     // Abyssal Tide Set
     addCreature(list, "Deepcurrent Scout", CardSet.ABYSSAL_TIDE, Rarity.COMMON, 1, 1, 2, Ability.RUSH);
@@ -1343,6 +1401,16 @@ public class ChronoClash extends JFrame {
         Ability.POISON,
         Ability.OVERWHELM);
     addSpell(list, "Drowned World", CardSet.ABYSSAL_TIDE, Rarity.MYTHIC, SpellEffect.CREATURE_DAMAGE, 8, 1);
+    addUpgrade(list, "Coralcutlass", CardSet.ABYSSAL_TIDE, Rarity.COMMON, 1, 2, 1);
+    addCreature(list, "Brineblade Scout", CardSet.ABYSSAL_TIDE, Rarity.COMMON, 2, 2, 2, Ability.RUSH);
+    addSpell(list, "Brackish Bolt", CardSet.ABYSSAL_TIDE, Rarity.COMMON, SpellEffect.AREA_DAMAGE, 2, 1);
+    addUpgrade(list, "Kelpweave Armor", CardSet.ABYSSAL_TIDE, Rarity.UNCOMMON, 2, 1, 2);
+    addCreature(list, "Reefback Guardian", CardSet.ABYSSAL_TIDE, Rarity.UNCOMMON, 3, 2, 5, Ability.POISON);
+    addSpell(list, "Surge of Renewal", CardSet.ABYSSAL_TIDE, Rarity.UNCOMMON, SpellEffect.HEAL, 3, 1);
+    addUpgrade(list, "Tideworn Emblem", CardSet.ABYSSAL_TIDE, Rarity.RARE, 4, 2, 3);
+    addCreature(list, "Current Stalker", CardSet.ABYSSAL_TIDE, Rarity.RARE, 4, 4, 3, Ability.LIFESTEAL);
+    addSpell(list, "Riptide Barrage", CardSet.ABYSSAL_TIDE, Rarity.RARE, SpellEffect.AREA_DAMAGE, 4, 1);
+    addUpgrade(list, "Kraken's Harness", CardSet.ABYSSAL_TIDE, Rarity.EPIC, 6, 3, 4);
 
     // Astral Forge Set
     addCreature(list, "Stardust Initiate", CardSet.ASTRAL_FORGE, Rarity.COMMON, 1, 2, 1, Ability.RUSH);
@@ -1385,6 +1453,16 @@ public class ChronoClash extends JFrame {
         Ability.LIFESTEAL,
         Ability.OVERWHELM);
     addSpell(list, "Birth of a Star", CardSet.ASTRAL_FORGE, Rarity.MYTHIC, SpellEffect.CREATURE_DAMAGE, 8, 1);
+    addUpgrade(list, "Starlight Saber", CardSet.ASTRAL_FORGE, Rarity.COMMON, 1, 2, 1);
+    addCreature(list, "Comet Skirmisher", CardSet.ASTRAL_FORGE, Rarity.COMMON, 2, 2, 2, Ability.POISON);
+    addSpell(list, "Meteoric Flare", CardSet.ASTRAL_FORGE, Rarity.COMMON, SpellEffect.DIRECT_DAMAGE, 2, 1);
+    addUpgrade(list, "Nebula Mantle", CardSet.ASTRAL_FORGE, Rarity.UNCOMMON, 2, 1, 2);
+    addCreature(list, "Orbital Guardian", CardSet.ASTRAL_FORGE, Rarity.UNCOMMON, 3, 2, 5, Ability.POISON);
+    addSpell(list, "Celestial Mending", CardSet.ASTRAL_FORGE, Rarity.UNCOMMON, SpellEffect.HEAL, 3, 1);
+    addUpgrade(list, "Constellation Core", CardSet.ASTRAL_FORGE, Rarity.RARE, 4, 2, 3);
+    addCreature(list, "Voidflame Adept", CardSet.ASTRAL_FORGE, Rarity.RARE, 4, 4, 3, Ability.PIERCING);
+    addSpell(list, "Nova Pulse", CardSet.ASTRAL_FORGE, Rarity.RARE, SpellEffect.AREA_DAMAGE, 4, 1);
+    addUpgrade(list, "Forged in Starlight", CardSet.ASTRAL_FORGE, Rarity.EPIC, 6, 3, 4);
 
     // Mana cost anchors each card's stat budget; stronger keywords trade away raw stats.
     for (int i = 0; i < list.size(); i++) {
@@ -1392,15 +1470,37 @@ public class ChronoClash extends JFrame {
     }
 
     EnumMap<CardSet, Integer> setCounts = new EnumMap<>(CardSet.class);
+    EnumMap<CardSet, Set<String>> gameplayProfiles = new EnumMap<>(CardSet.class);
+    for (CardSet cardSet : CardSet.values()) {
+      gameplayProfiles.put(cardSet, new HashSet<>());
+    }
     Set<String> names = new HashSet<>();
     for (Card card : list) {
       if (!names.add(card.name))
         throw new IllegalStateException("Duplicate card name: " + card.name);
+      String gameplayProfile =
+          card.type
+              + "|"
+              + card.cost
+              + "|"
+              + card.attack
+              + "|"
+              + card.health
+              + "|"
+              + card.maxHealth
+              + "|"
+              + card.spellEffect
+              + "|"
+              + card.abilities;
+      if (!gameplayProfiles.get(card.set).add(gameplayProfile)) {
+        throw new IllegalStateException(
+            "Duplicate gameplay profile in " + card.set + ": " + card.name);
+      }
       setCounts.merge(card.set, 1, Integer::sum);
     }
     for (CardSet cardSet : CardSet.values()) {
-      if (setCounts.getOrDefault(cardSet, 0) != 30) {
-        throw new IllegalStateException(cardSet + " must contain exactly 30 cards.");
+      if (setCounts.getOrDefault(cardSet, 0) != 40) {
+        throw new IllegalStateException(cardSet + " must contain exactly 40 cards.");
       }
     }
     return list;
@@ -1441,6 +1541,15 @@ public class ChronoClash extends JFrame {
               (int)
                   Math.round(card.cost * 2.0 + 1 + getRarityStatBonus(card.rarity) - keywordCost));
       int originalStats = Math.max(1, card.attack + card.health);
+      attack =
+          Math.max(
+              1,
+              Math.min(
+                  budget - 1, (int) Math.round(budget * card.attack / (double) originalStats)));
+      health = budget - attack;
+    } else if (card.type == CardType.UPGRADE) {
+      int budget = Math.max(2, card.cost + 1 + getRarityStatBonus(card.rarity));
+      int originalStats = Math.max(2, card.attack + card.health);
       attack =
           Math.max(
               1,
@@ -1526,6 +1635,20 @@ public class ChronoClash extends JFrame {
     list.add(new Card(name, CardType.SPELL, set, effect, rarity, cost, attack, health));
   }
 
+  private static void addUpgrade(
+      CardList list, String name, CardSet set, Rarity rarity, int cost, int attack, int health) {
+    list.add(
+        new Card(
+            name,
+            CardType.UPGRADE,
+            set,
+            SpellEffect.CREATURE_UPGRADE,
+            rarity,
+            cost,
+            attack,
+            health));
+  }
+
   static java.util.List<Integer> getSortedCardIndices(CardList catalog) {
     java.util.List<Integer> indices = new ArrayList<>();
     for (int i = 0; i < catalog.size(); i++) indices.add(i);
@@ -1541,7 +1664,7 @@ public class ChronoClash extends JFrame {
     CardList deck = new CardList();
     // 10 distinct cards x 4 copies each = 40 cards
     IntList starterIndices = new IntList();
-    Collections.addAll(starterIndices, 0, 2, 3, 5, 7, 8, 9, 10, 15, 18);
+    Collections.addAll(starterIndices, 0, 2, 3, 5, 7, 8, 9, 10, 30, 33);
     for (int i = 0; i < starterIndices.size(); i++) {
       int idx = starterIndices.getInt(i);
       for (int c = 0; c < MAX_COPIES; c++) {
@@ -1553,11 +1676,19 @@ public class ChronoClash extends JFrame {
 
   static CardList buildSetStarterDeck(CardSet cardSet) {
     CardList deck = new CardList();
-    int selectedCards = 0;
+    CardList selectedCards = new CardList();
+    CardList upgrades = new CardList();
     for (Card card : getCardCatalog()) {
-      if (card.set != cardSet || selectedCards >= 10) continue;
+      if (card.set != cardSet) continue;
+      if (card.type == CardType.UPGRADE) {
+        if (upgrades.size() < 2) upgrades.add(card);
+      } else if (selectedCards.size() < 8) {
+        selectedCards.add(card);
+      }
+    }
+    selectedCards.addAll(upgrades);
+    for (Card card : selectedCards) {
       for (int copy = 0; copy < MAX_COPIES; copy++) deck.add(card.copy());
-      selectedCards++;
     }
     if (deck.size() != DECK_SIZE) {
       throw new IllegalStateException(cardSet + " does not have enough cards for a starter deck.");
@@ -1602,7 +1733,7 @@ public class ChronoClash extends JFrame {
         for (Card card : catalog) {
           if ((onlySet != null && card.set != onlySet) || costCurve(card.cost) != curve) continue;
           if (copies.getOrDefault(card.name, 0) >= 3) continue;
-          if (card.type == CardType.SPELL && spellCount >= 13) continue;
+          if (card.type != CardType.CREATURE && spellCount >= 13) continue;
           if (card.type == CardType.CREATURE && creatureCount >= 34) continue;
           candidates.add(card);
         }
@@ -1610,7 +1741,7 @@ public class ChronoClash extends JFrame {
           for (Card card : catalog) {
             if ((onlySet != null && card.set != onlySet) || copies.getOrDefault(card.name, 0) >= 3)
               continue;
-            if (card.type == CardType.SPELL && spellCount >= 13) continue;
+            if (card.type != CardType.CREATURE && spellCount >= 13) continue;
             if (card.type == CardType.CREATURE && creatureCount >= 34) continue;
             candidates.add(card);
           }
@@ -1626,7 +1757,7 @@ public class ChronoClash extends JFrame {
           Card candidate = candidates.get(i);
           double weight =
               (shortlistSize - i)
-                  * (candidate.type == CardType.SPELL
+                  * (candidate.type != CardType.CREATURE
                       ? (spellCount < 9 ? 1.5 : 1.0)
                       : (spellCount > 11 ? 1.4 : 1.0));
           weights[i] = weight;
@@ -1640,7 +1771,7 @@ public class ChronoClash extends JFrame {
         Card chosen = candidates.get(chosenIndex);
         deck.add(chosen.copy());
         copies.merge(chosen.name, 1, Integer::sum);
-        if (chosen.type == CardType.SPELL) spellCount++;
+        if (chosen.type != CardType.CREATURE) spellCount++;
         else creatureCount++;
       }
     }
@@ -1667,6 +1798,8 @@ public class ChronoClash extends JFrame {
       if (card.hasAbility(Ability.POISON)) score += 1.3;
       if (card.hasAbility(Ability.PIERCING)) score += 1.2;
       if (card.hasAbility(Ability.OVERWHELM)) score += 2.0;
+    } else if (card.type == CardType.UPGRADE) {
+      score += (card.attack + card.health) / 3.0 + 1.0;
     } else if (card.spellEffect == SpellEffect.AREA_DAMAGE) {
       score += 2.2;
     } else if (card.spellEffect == SpellEffect.DIRECT_DAMAGE) {
@@ -1816,7 +1949,10 @@ public class ChronoClash extends JFrame {
       int h = getHeight();
       int cx = w / 2;
       int cy = h / 2;
-      Color bg1 = card.type == CardType.CREATURE ? new Color(25, 38, 52) : new Color(58, 24, 78);
+      Color bg1 =
+          card.type == CardType.CREATURE
+              ? new Color(25, 38, 52)
+              : card.type == CardType.UPGRADE ? new Color(26, 64, 54) : new Color(58, 24, 78);
       Color bg2 = card.cost >= 7 ? new Color(90, 60, 20) : new Color(15, 22, 30);
       g2.setPaint(new GradientPaint(0, 0, bg1, w, h, bg2));
       g2.fillRoundRect(6, 2, w - 12, h - 4, 8, 8);
@@ -1826,7 +1962,17 @@ public class ChronoClash extends JFrame {
         g2.setColor(new Color(241, 196, 15, 45));
         g2.fillOval(cx - 22, cy - 18, 44, 36);
       }
-      if (card.type == CardType.SPELL) {
+      if (card.type == CardType.UPGRADE) {
+        g2.setColor(new Color(46, 204, 113, 55));
+        g2.fillOval(cx - 17, cy - 17, 34, 34);
+        g2.setColor(new Color(241, 196, 15));
+        g2.setStroke(new BasicStroke(4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g2.drawLine(cx - 11, cy + 10, cx + 8, cy - 9);
+        g2.drawLine(cx - 14, cy + 8, cx - 7, cy + 15);
+        g2.drawLine(cx + 5, cy - 12, cx + 12, cy - 5);
+        g2.setStroke(new BasicStroke(2f));
+        g2.drawOval(cx - 17, cy - 17, 34, 34);
+      } else if (card.type == CardType.SPELL) {
         if (card.spellEffect == SpellEffect.AREA_DAMAGE) {
           g2.setColor(new Color(231, 76, 60, 110));
           g2.fillOval(cx - 16, cy - 16, 32, 32);
@@ -2117,7 +2263,8 @@ public class ChronoClash extends JFrame {
                 int targetIdx = -1;
                 Card targetCreature = null;
                 if (c.spellEffect == SpellEffect.CREATURE_DAMAGE
-                    || c.spellEffect == SpellEffect.CREATURE_HEAL) {
+                    || c.spellEffect == SpellEffect.CREATURE_HEAL
+                    || c.spellEffect == SpellEffect.CREATURE_UPGRADE) {
                   if (parts.size() < 3) {
                     lastLog = c.name + " requires a creature target!";
                     lastEvent = "ERROR";
@@ -2201,6 +2348,17 @@ public class ChronoClash extends JFrame {
                           + " HP to "
                           + targetCreature.name
                           + ".");
+                } else if (c.spellEffect == SpellEffect.CREATURE_UPGRADE) {
+                  targetCreature.attack += c.attack;
+                  targetCreature.maxHealth += c.health;
+                  targetCreature.health += c.health;
+                  recordLog(
+                      me.name
+                          + " equipped "
+                          + c.name
+                          + " to "
+                          + targetCreature.name
+                          + " (+" + c.attack + " ATK, +" + c.health + " HP).");
                 } else {
                   me.hp = Math.min(MAX_HP, me.hp + c.health);
                   recordLog(me.name + " cast " + c.name + " restoring " + c.health + " HP.");
@@ -2463,6 +2621,7 @@ public class ChronoClash extends JFrame {
   private final Color BOARD_BG = new Color(32, 38, 52);
   private final Color CARD_CREATURE = new Color(46, 66, 86);
   private final Color CARD_SPELL = new Color(96, 46, 118);
+  private final Color CARD_UPGRADE = new Color(39, 104, 91);
   private static final Color GOLD = new Color(241, 196, 15);
 
   private boolean isCardSetUnlocked(CardSet cardSet) {
@@ -2728,6 +2887,8 @@ public class ChronoClash extends JFrame {
                         + "/"
                         + card.health
                         + (card.abilities.isEmpty() ? "" : " | " + card.getKeywordText())
+                    : card.type == CardType.UPGRADE
+                        ? card.getSpellDescription()
                     : card.spellEffect == SpellEffect.AREA_DAMAGE
                         ? "AOE " + card.attack + " dmg"
                         : card.getSpellDescription();
@@ -2742,7 +2903,10 @@ public class ChronoClash extends JFrame {
             label.setBorder(new EmptyBorder(7, 9, 7, 9));
             label.setOpaque(true);
             if (!selected) {
-              label.setBackground(card.type == CardType.CREATURE ? CARD_CREATURE : CARD_SPELL);
+              label.setBackground(
+                  card.type == CardType.CREATURE
+                      ? CARD_CREATURE
+                      : card.type == CardType.UPGRADE ? CARD_UPGRADE : CARD_SPELL);
               label.setForeground(Color.WHITE);
             }
             return label;
@@ -2802,6 +2966,8 @@ public class ChronoClash extends JFrame {
                 description += getAbilityDefinition(ability) + "\n\n";
               }
             }
+          } else if (selected.type == CardType.UPGRADE) {
+            description += "UPGRADE  |  " + selected.getSpellDescription();
           } else {
             description +=
                 (selected.spellEffect == SpellEffect.AREA_DAMAGE
@@ -3783,7 +3949,10 @@ public class ChronoClash extends JFrame {
         final int cardIdx = i;
         Card c = catalog.get(i);
         JPanel row = new JPanel(new BorderLayout(8, 0));
-        row.setBackground(c.type == CardType.CREATURE ? CARD_CREATURE : CARD_SPELL);
+        row.setBackground(
+            c.type == CardType.CREATURE
+                ? CARD_CREATURE
+                : c.type == CardType.UPGRADE ? CARD_UPGRADE : CARD_SPELL);
         row.setBorder(
             BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(getRarityColor(c.rarity), 1),
@@ -3798,7 +3967,9 @@ public class ChronoClash extends JFrame {
                     "(%d Mana) %s (%s)",
                     c.cost,
                     c.name,
-                    c.spellEffect == SpellEffect.AREA_DAMAGE
+                    c.type == CardType.UPGRADE
+                        ? c.getSpellDescription()
+                        : c.spellEffect == SpellEffect.AREA_DAMAGE
                         ? "AOE - " + c.attack + " Damage"
                         : c.getSpellDescription());
         JLabel infoLbl = new JLabel(stats);
@@ -4201,7 +4372,8 @@ public class ChronoClash extends JFrame {
       if (chosenIdx != -1) {
         Card chosenCard = com.hand.get(chosenIdx);
         if (chosenCard.spellEffect == SpellEffect.CREATURE_DAMAGE
-            || chosenCard.spellEffect == SpellEffect.CREATURE_HEAL) {
+            || chosenCard.spellEffect == SpellEffect.CREATURE_HEAL
+            || chosenCard.spellEffect == SpellEffect.CREATURE_UPGRADE) {
           int targetIdx = chooseComSpellTarget(chosenCard, com, human);
           played =
               targetIdx >= 0
@@ -4301,6 +4473,7 @@ public class ChronoClash extends JFrame {
 
   private boolean comHasValidSpellTarget(Card card, Player caster, Player opponent) {
     if (card.spellEffect == SpellEffect.CREATURE_DAMAGE) return !opponent.board.isEmpty();
+    if (card.spellEffect == SpellEffect.CREATURE_UPGRADE) return !caster.board.isEmpty();
     if (card.spellEffect == SpellEffect.CREATURE_HEAL) {
       for (Card creature : caster.board) {
         if (creature.health < creature.maxHealth) return true;
@@ -4320,6 +4493,8 @@ public class ChronoClash extends JFrame {
       int score;
       if (spell.spellEffect == SpellEffect.CREATURE_DAMAGE) {
         score = (target.health <= spell.attack ? 100 : 0) + target.attack * 4 - target.health;
+      } else if (spell.spellEffect == SpellEffect.CREATURE_UPGRADE) {
+        score = target.attack * 4 + target.maxHealth + target.cost * 2;
       } else {
         if (target.health >= target.maxHealth) continue;
         score = (target.maxHealth - target.health) * 4 + target.attack;
@@ -4699,7 +4874,7 @@ public class ChronoClash extends JFrame {
         continue;
       }
       boolean hasMana = c.cost <= myTotalMana;
-      boolean hasSpace = (c.type == CardType.SPELL) || !boardFull;
+      boolean hasSpace = c.type != CardType.CREATURE || !boardFull;
       boolean playable = gameplayEnabled && isMyTurn && !isOver && hasMana && hasSpace;
       boolean canDiscard = gameplayEnabled && isMyTurn && !isOver;
       String note;
@@ -4709,7 +4884,8 @@ public class ChronoClash extends JFrame {
       else if (!hasSpace)
         note = "Battlefield full (Max 6). Right-click to discard for +1 Temp Mana.";
       else if (c.spellEffect == SpellEffect.CREATURE_DAMAGE
-          || c.spellEffect == SpellEffect.CREATURE_HEAL)
+          || c.spellEffect == SpellEffect.CREATURE_HEAL
+          || c.spellEffect == SpellEffect.CREATURE_UPGRADE)
         note = "Left-click to choose a creature target. Right-click to discard for +1 Temp Mana.";
       else note = "Left-click to play! Right-click to discard for +1 Temp Mana.";
       JPanel cardUI =
@@ -4724,7 +4900,8 @@ public class ChronoClash extends JFrame {
                   ? () -> {
                     selectedAttackerIdx = -1;
                     if (c.spellEffect == SpellEffect.CREATURE_DAMAGE
-                        || c.spellEffect == SpellEffect.CREATURE_HEAL) {
+                        || c.spellEffect == SpellEffect.CREATURE_HEAL
+                        || c.spellEffect == SpellEffect.CREATURE_UPGRADE) {
                       int targetIdx = promptCreatureSpellTarget(c, myBoard, oppBoard);
                       if (targetIdx >= 0) sendAction("play " + idx + " " + targetIdx);
                     } else {
@@ -4773,7 +4950,8 @@ public class ChronoClash extends JFrame {
 
   private int promptCreatureSpellTarget(Card spell, CardList myBoard, CardList oppBoard) {
     boolean healing = spell.spellEffect == SpellEffect.CREATURE_HEAL;
-    CardList targets = healing ? myBoard : oppBoard;
+    boolean upgrading = spell.spellEffect == SpellEffect.CREATURE_UPGRADE;
+    CardList targets = healing || upgrading ? myBoard : oppBoard;
     IntList targetIndices = new IntList();
     StringList options = new StringList();
     for (int i = 0; i < targets.size(); i++) {
@@ -4785,7 +4963,11 @@ public class ChronoClash extends JFrame {
     if (options.isEmpty()) {
       JOptionPane.showMessageDialog(
           this,
-          healing ? "There are no damaged friendly creatures to heal." : "There are no enemy creatures to damage.",
+          upgrading
+              ? "There are no friendly creatures to upgrade."
+              : healing
+                  ? "There are no damaged friendly creatures to heal."
+                  : "There are no enemy creatures to damage.",
           "No Valid Target",
           JOptionPane.INFORMATION_MESSAGE);
       return -1;
@@ -4793,7 +4975,11 @@ public class ChronoClash extends JFrame {
     Object selected =
         JOptionPane.showInputDialog(
             this,
-            healing ? "Choose a friendly creature to heal:" : "Choose an enemy creature to damage:",
+            upgrading
+                ? "Choose a friendly creature to upgrade:"
+                : healing
+                    ? "Choose a friendly creature to heal:"
+                    : "Choose an enemy creature to damage:",
             spell.name,
             JOptionPane.QUESTION_MESSAGE,
             null,
@@ -4901,6 +5087,8 @@ public class ChronoClash extends JFrame {
           specifications.append(getAbilityDefinition(ability)).append("\n\n");
         }
       }
+    } else if (card.type == CardType.UPGRADE) {
+      specifications.append("UPGRADE\n\n").append(card.getSpellDescription());
     } else {
       specifications
           .append(
@@ -5218,7 +5406,10 @@ public class ChronoClash extends JFrame {
     JPanel p = new JPanel(new BorderLayout());
     // Slightly more compact width so 6 creatures + 8 hand cards fit cleanly on screen
     p.setPreferredSize(new Dimension(128, 152));
-    p.setBackground(c.type == CardType.CREATURE ? CARD_CREATURE : CARD_SPELL);
+    p.setBackground(
+        c.type == CardType.CREATURE
+            ? CARD_CREATURE
+            : c.type == CardType.UPGRADE ? CARD_UPGRADE : CARD_SPELL);
     boolean isClickable = (onLeftClick != null || onRightClick != null);
     Color borderCol = (c.cost >= 7) ? new Color(212, 172, 13) : Color.DARK_GRAY;
     int thickness = 2;
@@ -5262,7 +5453,9 @@ public class ChronoClash extends JFrame {
     String abilityText =
         c.type == CardType.CREATURE
             ? c.getKeywordText()
-            : c.spellEffect == SpellEffect.AREA_DAMAGE
+            : c.type == CardType.UPGRADE
+                ? "UPGRADE"
+                : c.spellEffect == SpellEffect.AREA_DAMAGE
                 ? "AOE"
                 : c.spellEffect == SpellEffect.CREATURE_DAMAGE
                         || c.spellEffect == SpellEffect.CREATURE_HEAL
@@ -5277,13 +5470,17 @@ public class ChronoClash extends JFrame {
     else if (c.hasAbility(Ability.PIERCING)) abilityLbl.setForeground(new Color(255, 145, 70));
     else if (c.hasAbility(Ability.OVERWHELM))
       abilityLbl.setForeground(new Color(187, 143, 206));
+    else if (c.type == CardType.UPGRADE)
+      abilityLbl.setForeground(new Color(88, 214, 141));
     else if (c.spellEffect == SpellEffect.AREA_DAMAGE)
       abilityLbl.setForeground(new Color(241, 196, 15));
     else abilityLbl.setForeground(Color.LIGHT_GRAY);
     textBox.add(abilityLbl);
-    if (c.type == CardType.SPELL) {
+    if (c.type != CardType.CREATURE) {
       String effectText;
-      if (c.spellEffect == SpellEffect.AREA_DAMAGE) effectText = c.attack + " DAMAGE";
+      if (c.type == CardType.UPGRADE)
+        effectText = "+" + c.attack + " ATK / +" + c.health + " HP";
+      else if (c.spellEffect == SpellEffect.AREA_DAMAGE) effectText = c.attack + " DAMAGE";
       else if (c.spellEffect == SpellEffect.HEAL
           || c.spellEffect == SpellEffect.CREATURE_HEAL) effectText = "Heal " + c.health + " HP";
       else effectText = "Deal " + c.attack + " Dmg";
