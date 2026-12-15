@@ -5,6 +5,7 @@ import java.awt.event.*;
 import java.awt.geom.*;
 import java.io.*;
 import java.net.*;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
 import java.util.prefs.Preferences;
@@ -23,6 +24,11 @@ public class ChronoClash extends JFrame {
   static final int MAX_HAND = 8;
   static final int DECK_SIZE = 40;
   static final int MAX_COPIES = 4;
+  static final int ARENA_DECK_SIZE = ((DECK_SIZE * 3 / 2 + 4) / 5) * 5;
+  static final int ARENA_MAX_COPIES = 2;
+  static final int ARENA_MAX_HP = ((int) Math.ceil(MAX_HP * 1.75) + 4) / 5 * 5;
+  static final int MIN_ARENA_PLAYERS = 3;
+  static final int MAX_ARENA_PLAYERS = 4;
   static final String DECK_FILE = "chronoclash_deck40.txt";
   private static final Preferences STORY_PREFERENCES =
       Preferences.userNodeForPackage(ChronoClash.class);
@@ -532,6 +538,7 @@ public class ChronoClash extends JFrame {
     final CardSet set;
     final SpellEffect spellEffect;
     final EnumSet<Ability> abilities;
+    final StringList attachedUpgrades = new StringList();
     final Rarity rarity;
     final int cost;
     int attack;
@@ -642,7 +649,8 @@ public class ChronoClash extends JFrame {
     }
 
     Card copy() {
-      return new Card(
+      Card copied =
+          new Card(
           name,
           type,
           set,
@@ -653,6 +661,8 @@ public class ChronoClash extends JFrame {
           health,
           maxHealth,
           abilities.toArray(new Ability[0]));
+      copied.attachedUpgrades.addAll(attachedUpgrades);
+      return copied;
     }
 
     String serialize() {
@@ -678,7 +688,9 @@ public class ChronoClash extends JFrame {
           + ";"
           + rarity
           + ";"
-          + maxHealth;
+          + maxHealth
+          + ";"
+          + String.join("^", attachedUpgrades);
     }
 
     private String getKeywordTextForSerialization() {
@@ -719,6 +731,9 @@ public class ChronoClash extends JFrame {
               abilities);
       c.canAttack = Boolean.parseBoolean(p.get(6));
       c.summonedThisTurn = Boolean.parseBoolean(p.get(7));
+      if (p.size() >= 13 && !p.get(12).isEmpty()) {
+        Collections.addAll(c.attachedUpgrades, p.get(12).split("\\^"));
+      }
       return c;
     }
 
@@ -1707,6 +1722,94 @@ public class ChronoClash extends JFrame {
     return buildBalancedRandomDeck(random, getCardCatalog(), null);
   }
 
+  static CardList buildArenaDeck(Random random) {
+    return buildArenaDeck(random, getCardCatalog());
+  }
+
+  private static CardList buildArenaDeck(Random random, CardList catalog) {
+    int[] curveSlots = {15, 20, 15, 10};
+    Map<String, Integer> copies = new HashMap<>();
+    CardList deck = new CardList();
+    int nonCreatureCount = 0;
+    for (int curve = 0; curve < curveSlots.length; curve++) {
+      for (int slot = 0; slot < curveSlots[curve]; slot++) {
+        CardList candidates = new CardList();
+        for (Card card : catalog) {
+          if (costCurve(card.cost) != curve
+              || copies.getOrDefault(card.name, 0) >= ARENA_MAX_COPIES
+              || (card.type != CardType.CREATURE && nonCreatureCount >= 20)) continue;
+          candidates.add(card);
+        }
+        if (candidates.isEmpty()) {
+          for (Card card : catalog) {
+            if (copies.getOrDefault(card.name, 0) < ARENA_MAX_COPIES
+                && (card.type == CardType.CREATURE || nonCreatureCount < 20)) {
+              candidates.add(card);
+            }
+          }
+        }
+        if (candidates.isEmpty()) {
+          throw new IllegalStateException("Could not fill a balanced 60-card arena deck.");
+        }
+        candidates.sort((a, b) -> Double.compare(deckCardScore(b), deckCardScore(a)));
+        int shortlistSize = Math.min(16, candidates.size());
+        double totalWeight = 0;
+        double[] weights = new double[shortlistSize];
+        for (int i = 0; i < shortlistSize; i++) {
+          Card candidate = candidates.get(i);
+          double weight =
+              (shortlistSize - i)
+                  * (candidate.type == CardType.CREATURE
+                      ? (nonCreatureCount > 16 ? 1.4 : 1.0)
+                      : (nonCreatureCount < 12 ? 1.5 : 1.0));
+          weights[i] = weight;
+          totalWeight += weight;
+        }
+        double roll = random.nextDouble() * totalWeight;
+        int chosenIndex = 0;
+        while (chosenIndex < shortlistSize - 1 && roll >= weights[chosenIndex]) {
+          roll -= weights[chosenIndex++];
+        }
+        Card chosen = candidates.get(chosenIndex);
+        deck.add(chosen.copy());
+        copies.merge(chosen.name, 1, Integer::sum);
+        if (chosen.type != CardType.CREATURE) nonCreatureCount++;
+      }
+    }
+    if (deck.size() != ARENA_DECK_SIZE) {
+      throw new IllegalStateException("Arena decks must contain 60 cards.");
+    }
+    Collections.shuffle(deck, random);
+    return deck;
+  }
+
+  static boolean isValidArenaDeck(CardList deck) {
+    if (deck == null || deck.size() != ARENA_DECK_SIZE) return false;
+    Map<String, Card> catalogCards = new HashMap<>();
+    for (Card card : getCardCatalog()) catalogCards.put(card.name, card);
+    Map<String, Integer> copies = new HashMap<>();
+    for (Card card : deck) {
+      Card catalogCard = catalogCards.get(card.name);
+      if (catalogCard == null
+          || card.type != catalogCard.type
+          || card.set != catalogCard.set
+          || card.spellEffect != catalogCard.spellEffect
+          || card.rarity != catalogCard.rarity
+          || card.cost != catalogCard.cost
+          || card.attack != catalogCard.attack
+          || card.health != catalogCard.health
+          || card.maxHealth != catalogCard.maxHealth
+          || !card.abilities.equals(catalogCard.abilities)
+          || !card.attachedUpgrades.isEmpty()
+          || card.canAttack
+          || card.summonedThisTurn) {
+        return false;
+      }
+      if (copies.merge(card.name, 1, Integer::sum) > ARENA_MAX_COPIES) return false;
+    }
+    return true;
+  }
+
   private static CardList buildBalancedRandomDeck(Random random, CardSet onlySet) {
     return buildBalancedRandomDeck(random, getCardCatalog(), onlySet);
   }
@@ -1717,6 +1820,14 @@ public class ChronoClash extends JFrame {
       if (isCardSetUnlocked(card.set)) unlockedCatalog.add(card);
     }
     return buildBalancedRandomDeck(random, unlockedCatalog, null);
+  }
+
+  private CardList buildUnlockedArenaDeck(Random random) {
+    CardList unlockedCatalog = new CardList();
+    for (Card card : getCardCatalog()) {
+      if (isCardSetUnlocked(card.set)) unlockedCatalog.add(card);
+    }
+    return buildArenaDeck(random, unlockedCatalog);
   }
 
   private static CardList buildBalancedRandomDeck(
@@ -2088,7 +2199,8 @@ public class ChronoClash extends JFrame {
   // ==================== PLAYER & ENGINE ====================
   static class Player {
     String name;
-    int hp = MAX_HP;
+    int hp;
+    final int maxHp;
     int maxMana = 0;
     int mana = 0;
     int tempMana = 0;
@@ -2100,9 +2212,19 @@ public class ChronoClash extends JFrame {
     CardList discard = new CardList();
 
     Player(String name, CardList customDeck) {
+      this(name, customDeck, MAX_HP, DECK_SIZE);
+    }
+
+    Player(String name, CardList customDeck, int maxHp, int expectedDeckSize) {
       this.name = name;
+      this.hp = maxHp;
+      this.maxHp = maxHp;
       CardList source =
-          (customDeck != null && customDeck.size() == DECK_SIZE) ? customDeck : buildDefaultDeck();
+          customDeck != null && customDeck.size() == expectedDeckSize
+              ? customDeck
+              : expectedDeckSize == ARENA_DECK_SIZE
+                  ? buildArenaDeck(new Random())
+                  : buildDefaultDeck();
       for (Card c : source) {
         Card copy = c.copy();
         this.deck.add(copy);
@@ -2176,8 +2298,57 @@ public class ChronoClash extends JFrame {
     }
   }
 
+  static class ArenaPlayerView {
+    int playerIndex;
+    String name;
+    int hp;
+    int mana;
+    int maxMana;
+    int deckSize;
+    int handSize;
+    int tempMana;
+    int maxHp;
+    boolean alive;
+    CardList board = new CardList();
+    CardList discard = new CardList();
+    CardList fullDeck = new CardList();
+
+    static ArenaPlayerView deserialize(String raw) {
+      StringList fields = StringList.fromSplit(raw, ",");
+      ArenaPlayerView view = new ArenaPlayerView();
+      view.name =
+          new String(Base64.getUrlDecoder().decode(fields.get(0)), StandardCharsets.UTF_8);
+      view.hp = Integer.parseInt(fields.get(1));
+      view.mana = Integer.parseInt(fields.get(2));
+      view.maxMana = Integer.parseInt(fields.get(3));
+      view.deckSize = Integer.parseInt(fields.get(4));
+      view.handSize = Integer.parseInt(fields.get(5));
+      view.tempMana = Integer.parseInt(fields.get(6));
+      view.maxHp = Integer.parseInt(fields.get(7));
+      view.playerIndex = Integer.parseInt(fields.get(8));
+      view.alive = Boolean.parseBoolean(fields.get(9));
+      return view;
+    }
+  }
+
+  static class ArenaConnection {
+    final Socket socket;
+    final BufferedReader input;
+    final PrintWriter output;
+    final int playerIndex;
+
+    ArenaConnection(Socket socket, BufferedReader input, PrintWriter output, int playerIndex) {
+      this.socket = socket;
+      this.input = input;
+      this.output = output;
+      this.playerIndex = playerIndex;
+    }
+  }
+
   static class GameEngine {
     Player p1, p2;
+    final java.util.List<Player> players = new ArrayList<>();
+    final boolean arena;
     int activeIdx = 0;
     int startingIdx;
     int turnNumber = 1;
@@ -2188,14 +2359,39 @@ public class ChronoClash extends JFrame {
     StringList battleHistory = new StringList();
 
     GameEngine(String name1, CardList deck1, String name2, CardList deck2) {
-      p1 = new Player(name1, deck1);
-      p2 = new Player(name2, deck2);
-      activeIdx = new Random().nextInt(2);
+      this(Arrays.asList(name1, name2), Arrays.asList(deck1, deck2), false);
+    }
+
+    GameEngine(StringList names, java.util.List<CardList> decks) {
+      this(names, decks, true);
+    }
+
+    private GameEngine(
+        java.util.List<String> names, java.util.List<CardList> decks, boolean arena) {
+      if (names.size() < 2 || names.size() > MAX_ARENA_PLAYERS || names.size() != decks.size()) {
+        throw new IllegalArgumentException("A match requires two to four players with one deck each.");
+      }
+      this.arena = arena;
+      int maxHp = arena ? ARENA_MAX_HP : MAX_HP;
+      int deckSize = arena ? ARENA_DECK_SIZE : DECK_SIZE;
+      for (int i = 0; i < names.size(); i++) {
+        players.add(new Player(names.get(i), decks.get(i), maxHp, deckSize));
+      }
+      p1 = players.get(0);
+      p2 = players.get(1);
+      activeIdx = new Random().nextInt(players.size());
       startingIdx = activeIdx;
       Player starter = active();
       starter.startTurn();
       starter.drawCard();
-      recordLog("Match started: " + name1 + " vs " + name2 + " (40 HP, 40-Card Decks)");
+      recordLog(
+          "Match started: "
+              + String.join(" vs ", names)
+              + " ("
+              + maxHp
+              + " HP, "
+              + deckSize
+              + "-Card Decks)");
       recordLog("Turn 1: " + starter.name + "'s turn.");
     }
 
@@ -2208,23 +2404,34 @@ public class ChronoClash extends JFrame {
     }
 
     Player active() {
-      return activeIdx == 0 ? p1 : p2;
+      return players.get(activeIdx);
     }
 
     Player opponent() {
-      return activeIdx == 0 ? p2 : p1;
+      for (int offset = 1; offset < players.size(); offset++) {
+        Player candidate = players.get((activeIdx + offset) % players.size());
+        if (candidate.hp > 0) return candidate;
+      }
+      return players.get((activeIdx + 1) % players.size());
     }
 
     boolean isGameOver() {
-      return p1.hp <= 0 || p2.hp <= 0;
+      int survivors = 0;
+      for (Player player : players) {
+        if (player.hp > 0) survivors++;
+      }
+      return survivors <= 1;
     }
 
     String getWinner() {
-      if (p1.hp <= 0 && p2.hp <= 0) return "Draw!";
-      return p1.hp > 0 ? p1.name : p2.name;
+      for (Player player : players) {
+        if (player.hp > 0) return player.name;
+      }
+      return "Draw!";
     }
 
     synchronized boolean executeCommand(int playerIdx, String cmd) {
+      if (arena) return executeArenaCommand(playerIdx, cmd);
       if (playerIdx != activeIdx || isGameOver()) return false;
       Player me = active();
       Player opp = opponent();
@@ -2352,6 +2559,7 @@ public class ChronoClash extends JFrame {
                   targetCreature.attack += c.attack;
                   targetCreature.maxHealth += c.health;
                   targetCreature.health += c.health;
+                  targetCreature.attachedUpgrades.add(c.name);
                   recordLog(
                       me.name
                           + " equipped "
@@ -2483,7 +2691,311 @@ public class ChronoClash extends JFrame {
       return false;
     }
 
+    private boolean executeArenaCommand(int playerIdx, String cmd) {
+      if (playerIdx != activeIdx
+          || playerIdx < 0
+          || playerIdx >= players.size()
+          || isGameOver()
+          || players.get(playerIdx).hp <= 0) return false;
+      Player me = players.get(playerIdx);
+      StringList parts = StringList.fromSplit(cmd.trim(), " ");
+      if (parts.isEmpty()) return false;
+      try {
+        switch (parts.get(0)) {
+          case "play":
+            {
+              if (parts.size() < 2) return false;
+              int handIndex = Integer.parseInt(parts.get(1));
+              if (handIndex < 0 || handIndex >= me.hand.size()) return false;
+              Card card = me.hand.get(handIndex);
+              if (card.cost > me.totalMana()) {
+                lastLog = "Not enough Mana for " + card.name + "!";
+                lastEvent = "ERROR";
+                return false;
+              }
+              if (card.type == CardType.CREATURE) {
+                if (me.board.size() >= MAX_BOARD) {
+                  lastLog = "Your board is full (Max 6)!";
+                  lastEvent = "ERROR";
+                  return false;
+                }
+                me.spendMana(card.cost);
+                me.hand.remove(handIndex);
+                card.summonedThisTurn = true;
+                card.canAttack = card.hasAbility(Ability.RUSH);
+                me.board.add(card);
+                recordLog(me.name + " summoned " + card.name + ".");
+                lastEvent = "SUMMON";
+                return true;
+              }
+
+              Player targetPlayer = null;
+              Card targetCreature = null;
+              int targetCreatureIndex = -1;
+              if (card.spellEffect == SpellEffect.DIRECT_DAMAGE) {
+                if (parts.size() < 3) return invalidArenaTarget(card.name);
+                targetPlayer = arenaOpponentAt(Integer.parseInt(parts.get(2)), me);
+                if (targetPlayer == null) return invalidArenaTarget(card.name);
+              } else if (card.spellEffect == SpellEffect.CREATURE_DAMAGE) {
+                if (parts.size() < 4) return invalidArenaTarget(card.name);
+                targetPlayer = arenaOpponentAt(Integer.parseInt(parts.get(2)), me);
+                targetCreatureIndex = Integer.parseInt(parts.get(3));
+                if (targetPlayer == null
+                    || targetCreatureIndex < 0
+                    || targetCreatureIndex >= targetPlayer.board.size()) {
+                  return invalidArenaTarget(card.name);
+                }
+                targetCreature = targetPlayer.board.get(targetCreatureIndex);
+              } else if (card.spellEffect == SpellEffect.CREATURE_HEAL
+                  || card.spellEffect == SpellEffect.CREATURE_UPGRADE) {
+                if (parts.size() < 3) return invalidArenaTarget(card.name);
+                targetCreatureIndex = Integer.parseInt(parts.get(2));
+                if (targetCreatureIndex < 0 || targetCreatureIndex >= me.board.size()) {
+                  return invalidArenaTarget(card.name);
+                }
+                targetCreature = me.board.get(targetCreatureIndex);
+                if (card.spellEffect == SpellEffect.CREATURE_HEAL
+                    && targetCreature.health >= targetCreature.maxHealth) {
+                  lastLog = targetCreature.name + " is already at full health!";
+                  lastEvent = "ERROR";
+                  return false;
+                }
+              }
+
+              me.spendMana(card.cost);
+              me.hand.remove(handIndex);
+              me.discard.add(card);
+              if (card.spellEffect == SpellEffect.AREA_DAMAGE) {
+                int defeated = 0;
+                for (Player opponent : players) {
+                  if (opponent == me || opponent.hp <= 0) continue;
+                  for (int i = opponent.board.size() - 1; i >= 0; i--) {
+                    Card creature = opponent.board.get(i);
+                    creature.health -= card.attack;
+                    if (creature.health <= 0) {
+                      opponent.board.remove(i);
+                      opponent.discard.add(creature);
+                      defeated++;
+                    }
+                  }
+                }
+                recordLog(
+                    me.name
+                        + " cast "
+                        + card.name
+                        + ", dealing "
+                        + card.attack
+                        + " damage to all opponents' creatures"
+                        + (defeated > 0 ? " (" + defeated + " destroyed)" : "")
+                        + ".");
+              } else if (card.spellEffect == SpellEffect.DIRECT_DAMAGE) {
+                targetPlayer.hp -= card.attack;
+                recordLog(
+                    me.name
+                        + " cast "
+                        + card.name
+                        + " dealing "
+                        + card.attack
+                        + " damage to "
+                        + targetPlayer.name
+                        + ".");
+              } else if (card.spellEffect == SpellEffect.CREATURE_DAMAGE) {
+                targetCreature.health -= card.attack;
+                boolean defeated = targetCreature.health <= 0;
+                if (defeated) {
+                  targetPlayer.board.remove(targetCreatureIndex);
+                  targetPlayer.discard.add(targetCreature);
+                }
+                recordLog(
+                    me.name
+                        + " cast "
+                        + card.name
+                        + " dealing "
+                        + card.attack
+                        + " damage to "
+                        + targetCreature.name
+                        + (defeated ? " and destroyed it." : "."));
+              } else if (card.spellEffect == SpellEffect.CREATURE_HEAL) {
+                int healed = Math.min(card.health, targetCreature.maxHealth - targetCreature.health);
+                targetCreature.health += healed;
+                recordLog(
+                    me.name
+                        + " cast "
+                        + card.name
+                        + " restoring "
+                        + healed
+                        + " HP to "
+                        + targetCreature.name
+                        + ".");
+              } else if (card.spellEffect == SpellEffect.CREATURE_UPGRADE) {
+                targetCreature.attack += card.attack;
+                targetCreature.maxHealth += card.health;
+                targetCreature.health += card.health;
+                targetCreature.attachedUpgrades.add(card.name);
+                recordLog(
+                    me.name
+                        + " equipped "
+                        + card.name
+                        + " to "
+                        + targetCreature.name
+                        + " (+"
+                        + card.attack
+                        + " ATK, +"
+                        + card.health
+                        + " HP).");
+              } else {
+                me.hp = Math.min(me.maxHp, me.hp + card.health);
+                recordLog(me.name + " cast " + card.name + " restoring " + card.health + " HP.");
+              }
+              lastEvent = "SPELL";
+              return true;
+            }
+          case "attack":
+            {
+              if (parts.size() < 4) return false;
+              int attackerIndex = Integer.parseInt(parts.get(1));
+              int targetPlayerIndex = Integer.parseInt(parts.get(2));
+              int targetIndex = Integer.parseInt(parts.get(3));
+              if (attackerIndex < 0 || attackerIndex >= me.board.size()) return false;
+              Player targetPlayer = arenaOpponentAt(targetPlayerIndex, me);
+              if (targetPlayer == null) return invalidArenaTarget("Attack");
+              Card attacker = me.board.get(attackerIndex);
+              if (!attacker.canAttack) {
+                lastLog = attacker.name + " cannot attack right now.";
+                lastEvent = "ERROR";
+                return false;
+              }
+              if (targetIndex == -1) {
+                if (attacker.summonedThisTurn && attacker.hasAbility(Ability.RUSH)) {
+                  lastLog = attacker.name + " has Rush and can only attack creatures this turn!";
+                  lastEvent = "ERROR";
+                  return false;
+                }
+                if (targetPlayer.hasTaunt() && !attacker.hasAbility(Ability.OVERWHELM)) {
+                  lastLog = targetPlayer.name + " has a creature with TAUNT!";
+                  lastEvent = "ERROR";
+                  return false;
+                }
+                targetPlayer.hp -= attacker.attack;
+                attacker.canAttack = false;
+                String msg =
+                    attacker.name
+                        + " hit "
+                        + targetPlayer.name
+                        + " for "
+                        + attacker.attack
+                        + " damage";
+                if (attacker.hasAbility(Ability.LIFESTEAL)) {
+                  me.hp = Math.min(me.maxHp, me.hp + attacker.attack);
+                  msg += " (Lifesteal +" + attacker.attack + " HP)";
+                }
+                recordLog(msg + ".");
+                lastEvent = "ATTACK";
+                return true;
+              }
+              if (targetIndex < 0 || targetIndex >= targetPlayer.board.size()) return false;
+              Card defender = targetPlayer.board.get(targetIndex);
+              if (targetPlayer.hasTaunt()
+                  && !attacker.hasAbility(Ability.OVERWHELM)
+                  && !defender.hasAbility(Ability.TAUNT)) {
+                lastLog = "You must attack a creature with TAUNT first!";
+                lastEvent = "ERROR";
+                return false;
+              }
+              int excessDamage = Math.max(0, attacker.attack - defender.health);
+              defender.health -= attacker.attack;
+              attacker.health -= defender.attack;
+              attacker.canAttack = false;
+              String msg = attacker.name + " attacked " + defender.name;
+              if (attacker.hasAbility(Ability.LIFESTEAL) && attacker.attack > 0) {
+                me.hp = Math.min(me.maxHp, me.hp + attacker.attack);
+                msg += " (Lifesteal +" + attacker.attack + " HP)";
+              }
+              if (attacker.hasAbility(Ability.POISON) && attacker.attack > 0) {
+                defender.health = 0;
+                msg += " (Poison)";
+              }
+              if (defender.hasAbility(Ability.POISON) && defender.attack > 0) {
+                attacker.health = 0;
+                msg += " (Defender Poison)";
+              }
+              if (attacker.hasAbility(Ability.PIERCING)
+                  && defender.health <= 0
+                  && excessDamage > 0) {
+                targetPlayer.hp -= excessDamage;
+                msg += " (Piercing: " + excessDamage + " damage to " + targetPlayer.name + ")";
+              }
+              if (defender.health <= 0) {
+                targetPlayer.board.remove(targetIndex);
+                targetPlayer.discard.add(defender);
+                msg += " - " + defender.name + " died";
+              }
+              if (attacker.health <= 0) {
+                me.board.remove(attackerIndex);
+                me.discard.add(attacker);
+                msg += " - " + attacker.name + " died";
+              }
+              recordLog(msg + ".");
+              lastEvent = "ATTACK";
+              return true;
+            }
+          case "discard":
+            {
+              if (parts.size() < 2) return false;
+              int index = Integer.parseInt(parts.get(1));
+              if (index < 0 || index >= me.hand.size()) return false;
+              Card discarded = me.hand.remove(index);
+              me.discard.add(discarded);
+              me.tempMana++;
+              recordLog(me.name + " discarded " + discarded.name + " for +1 Temp Mana.");
+              lastEvent = "DISCARD";
+              return true;
+            }
+          case "end":
+            {
+              me.tempMana = 0;
+              int previousIndex = activeIdx;
+              activeIdx = nextLivingPlayerIndex(activeIdx);
+              if (activeIdx <= previousIndex) turnNumber++;
+              Player next = active();
+              next.startTurn();
+              String drawMsg = next.drawCard();
+              recordLog("Turn " + turnNumber + ": " + me.name + " ended turn. " + drawMsg);
+              lastEvent = "TURN";
+              return true;
+            }
+          default:
+            return false;
+        }
+      } catch (NumberFormatException e) {
+        lastLog = "Invalid arena action.";
+        lastEvent = "ERROR";
+        return false;
+      }
+    }
+
+    private boolean invalidArenaTarget(String cardName) {
+      lastLog = cardName + " requires a valid living opponent or creature target!";
+      lastEvent = "ERROR";
+      return false;
+    }
+
+    private Player arenaOpponentAt(int index, Player caster) {
+      if (index < 0 || index >= players.size()) return null;
+      Player target = players.get(index);
+      return target != caster && target.hp > 0 ? target : null;
+    }
+
+    private int nextLivingPlayerIndex(int fromIndex) {
+      for (int offset = 1; offset <= players.size(); offset++) {
+        int candidate = (fromIndex + offset) % players.size();
+        if (players.get(candidate).hp > 0) return candidate;
+      }
+      return fromIndex;
+    }
+
     String serializeState(int viewerIdx) {
+      if (arena) return serializeArenaState(viewerIdx);
       Player me = viewerIdx == 0 ? p1 : p2;
       Player opp = viewerIdx == 0 ? p2 : p1;
       StringBuilder sb = new StringBuilder();
@@ -2529,6 +3041,74 @@ public class ChronoClash extends JFrame {
       return sb.toString();
     }
 
+    private String serializeArenaState(int viewerIdx) {
+      Player me = players.get(viewerIdx);
+      java.util.List<Player> opponents = new ArrayList<>();
+      for (int i = 0; i < players.size(); i++) {
+        if (i != viewerIdx) opponents.add(players.get(i));
+      }
+      StringBuilder sb = new StringBuilder();
+      sb.append(activeIdx == viewerIdx).append("#");
+      sb.append(isGameOver()).append("#");
+      sb.append(
+              Base64.getUrlEncoder()
+                  .withoutPadding()
+                  .encodeToString(getWinner().getBytes(StandardCharsets.UTF_8)))
+          .append("#");
+      sb.append(lastLog.replace("#", "/")).append("#");
+      sb.append(lastEvent).append("#");
+      sb.append(serializeArenaPlayer(me, viewerIdx)).append("#");
+      sb.append("NONE").append("#");
+      sb.append(encodeList(me.hand)).append("#");
+      sb.append(encodeList(me.board)).append("#");
+      for (int i = 0; i < opponents.size(); i++) {
+        if (i > 0) sb.append("!");
+        sb.append(serializeArenaPlayer(opponents.get(i), players.indexOf(opponents.get(i))));
+      }
+      sb.append("#");
+      for (int i = 0; i < opponents.size(); i++) {
+        if (i > 0) sb.append("!");
+        sb.append(encodeList(opponents.get(i).board));
+      }
+      sb.append("#").append(encodeHistory());
+      sb.append("#").append(encodeList(me.discard)).append("#");
+      for (int i = 0; i < opponents.size(); i++) {
+        if (i > 0) sb.append("!");
+        sb.append(encodeList(opponents.get(i).discard));
+      }
+      sb.append("#").append(encodeList(me.fullDeck)).append("#");
+      for (int i = 0; i < opponents.size(); i++) {
+        if (i > 0) sb.append("!");
+        sb.append(encodeList(opponents.get(i).fullDeck));
+      }
+      sb.append("#ARENA#").append(viewerIdx).append("#").append(activeIdx);
+      return sb.toString();
+    }
+
+    private String serializeArenaPlayer(Player player, int playerIndex) {
+      return Base64.getUrlEncoder()
+              .withoutPadding()
+              .encodeToString(player.name.getBytes(StandardCharsets.UTF_8))
+          + ","
+          + player.hp
+          + ","
+          + player.mana
+          + ","
+          + player.maxMana
+          + ","
+          + player.deck.size()
+          + ","
+          + player.hand.size()
+          + ","
+          + player.tempMana
+          + ","
+          + player.maxHp
+          + ","
+          + playerIndex
+          + ","
+          + (player.hp > 0);
+    }
+
     String encodeHistory() {
       if (battleHistory.isEmpty()) return "NONE";
       StringBuilder sb = new StringBuilder();
@@ -2553,9 +3133,12 @@ public class ChronoClash extends JFrame {
   // ==================== GUI STATE & SCREEN ROUTER ====================
   enum Mode {
     VS_COM,
+    ARENA_COM,
     LOCAL_2P,
     ONLINE_HOST,
     ONLINE_CLIENT,
+    ARENA_ONLINE_HOST,
+    ARENA_ONLINE_CLIENT,
     STORY
   }
 
@@ -2571,10 +3154,23 @@ public class ChronoClash extends JFrame {
   private IntList selectedMulliganIndices = new IntList();
   private String pendingMulliganStateData;
   private java.util.concurrent.CountDownLatch onlineHostMulliganLatch;
+  private final java.util.List<ArenaConnection> arenaConnections =
+      Collections.synchronizedList(new ArrayList<>());
+  private volatile boolean arenaLobbyStartRequested;
+  private volatile boolean arenaLobbyCancelled;
+  private volatile boolean arenaClientConnectionExpected;
+  private JDialog arenaLobbyDialog;
+  private JLabel arenaLobbyStatusLabel;
+  private JButton arenaLobbyStartButton;
+  private boolean arenaMatch;
+  private java.util.List<ArenaPlayerView> arenaOpponents = new ArrayList<>();
+  private CardList visibleArenaMyBoard = new CardList();
   private String savedP1Name = "Player 1";
   private String savedP2Name = "Player 2";
   private CardList savedP1Deck;
   private CardList savedP2Deck;
+  private StringList savedArenaNames = new StringList();
+  private java.util.List<CardList> savedArenaDecks = new ArrayList<>();
   private CardList visibleMyFullDeck = new CardList();
   private CardList visibleOppFullDeck = new CardList();
   private String visibleMyDeckOwner = "YOU";
@@ -2807,9 +3403,9 @@ public class ChronoClash extends JFrame {
     // Center Mode Selection Grid
     JPanel centerWrap = new JPanel(new GridBagLayout());
     centerWrap.setOpaque(false);
-    JPanel btnStack = new JPanel(new GridLayout(6, 1, 0, 10));
+    JPanel btnStack = new JPanel(new GridLayout(9, 1, 0, 8));
     btnStack.setOpaque(false);
-    btnStack.setPreferredSize(new Dimension(420, 390));
+    btnStack.setPreferredSize(new Dimension(460, 470));
     JButton vsComBtn = makeHomeButton("PLAY VS COM (AI)", new Color(39, 174, 96));
     vsComBtn.addActionListener(e -> launchVsCom());
     JButton storyBtn = makeHomeButton("STORY MODE - FRACTURED TIMELINE", new Color(230, 126, 34));
@@ -2820,6 +3416,12 @@ public class ChronoClash extends JFrame {
     hostBtn.addActionListener(e -> launchOnlineHost());
     JButton joinBtn = makeHomeButton("ONLINE MULTIPLAYER - JOIN GAME", new Color(211, 84, 0));
     joinBtn.addActionListener(e -> launchOnlineJoin());
+    JButton arenaComBtn = makeHomeButton("ARENA MODE (VS 2-3 CPUs)", new Color(39, 130, 96));
+    arenaComBtn.addActionListener(e -> launchArenaVsCom());
+    JButton arenaHostBtn = makeHomeButton("ONLINE ARENA - HOST", new Color(142, 68, 173));
+    arenaHostBtn.addActionListener(e -> launchArenaOnlineHost());
+    JButton arenaJoinBtn = makeHomeButton("ONLINE ARENA - JOIN", new Color(211, 84, 0));
+    arenaJoinBtn.addActionListener(e -> launchArenaOnlineJoin());
     JButton deckBtn = makeHomeButton("CUSTOM DECK BUILDER (40 CARDS)", new Color(52, 73, 94));
     deckBtn.addActionListener(
         e -> {
@@ -2830,6 +3432,9 @@ public class ChronoClash extends JFrame {
     btnStack.add(local2pBtn);
     btnStack.add(hostBtn);
     btnStack.add(joinBtn);
+    btnStack.add(arenaComBtn);
+    btnStack.add(arenaHostBtn);
+    btnStack.add(arenaJoinBtn);
     btnStack.add(deckBtn);
     centerWrap.add(btnStack);
     home.add(centerWrap, BorderLayout.CENTER);
@@ -3293,6 +3898,8 @@ public class ChronoClash extends JFrame {
   }
 
   private void goToHomePage() {
+    arenaMatch = false;
+    arenaClientConnectionExpected = false;
     closeNetwork();
     gameOverShown = false;
     selectedAttackerIdx = -1;
@@ -3393,8 +4000,15 @@ public class ChronoClash extends JFrame {
         e -> {
           if (!isProcessingInput && selectedAttackerIdx != -1) {
             int attacker = selectedAttackerIdx;
-            selectedAttackerIdx = -1;
-            sendAction("attack " + attacker + " -1");
+            if (arenaMatch) {
+              int target = promptArenaAttackOpponent(attacker);
+              if (target < 0) return;
+              selectedAttackerIdx = -1;
+              sendAction("attack " + attacker + " " + target + " -1");
+            } else {
+              selectedAttackerIdx = -1;
+              sendAction("attack " + attacker + " -1");
+            }
           }
         });
     styleActionButton(endTurnBtn, new Color(39, 174, 96), 14);
@@ -3484,6 +4098,17 @@ public class ChronoClash extends JFrame {
 
   // ==================== MODE LAUNCHERS & DECK BUILDER ====================
   private void closeNetwork() {
+    synchronized (arenaConnections) {
+      for (ArenaConnection connection : arenaConnections) {
+        try {
+          connection.socket.close();
+        } catch (IOException ignored) {
+        }
+      }
+      arenaConnections.clear();
+    }
+    arenaPlayerNames.clear();
+    arenaPlayerDecks.clear();
     try {
       if (netOut != null) netOut.close();
     } catch (Exception ignored) {
@@ -3529,6 +4154,71 @@ public class ChronoClash extends JFrame {
     savedP1Deck = promptDeckSelection(savedP1Name, savedP1Deck, true);
     savedP2Deck = buildComDeck(comDifficulty, new Random());
     startOfflineMatch();
+  }
+
+  private void launchArenaVsCom() {
+    StringList opponentOptions = new StringList();
+    Collections.addAll(opponentOptions, "2 CPUs (3 players)", "3 CPUs (4 players)");
+    int opponentChoice =
+        JOptionPane.showOptionDialog(
+            this,
+            "Choose how many CPU opponents to face:",
+            "Arena Match Size",
+            JOptionPane.DEFAULT_OPTION,
+            JOptionPane.QUESTION_MESSAGE,
+            null,
+            opponentOptions.toObjArray(),
+            opponentOptions.get(0));
+    if (opponentChoice < 0) return;
+
+    StringList diffOptions = new StringList();
+    Collections.addAll(diffOptions, "Easy", "Normal", "Hard");
+    int difficultyChoice =
+        JOptionPane.showOptionDialog(
+            this,
+            "Select CPU difficulty:",
+            "Arena CPU Difficulty",
+            JOptionPane.DEFAULT_OPTION,
+            JOptionPane.QUESTION_MESSAGE,
+            null,
+            diffOptions.toObjArray(),
+            diffOptions.get(1));
+    if (difficultyChoice < 0) return;
+    comDifficulty =
+        difficultyChoice == 0
+            ? Difficulty.EASY
+            : difficultyChoice == 2 ? Difficulty.HARD : Difficulty.NORMAL;
+
+    currentMode = Mode.ARENA_COM;
+    savedP1Name = accountProfile.username;
+    savedP1Deck = openArenaDeckBuilderDialog(savedP1Name, null);
+    StringList names = new StringList();
+    java.util.List<CardList> decks = new ArrayList<>();
+    names.add(savedP1Name);
+    decks.add(savedP1Deck);
+    int opponentCount = opponentChoice == 0 ? 2 : 3;
+    for (int i = 1; i <= opponentCount; i++) {
+      names.add("ChronoBot " + i + " (" + comDifficulty + ")");
+      decks.add(buildUnlockedArenaDeck(new Random()));
+    }
+    savedArenaNames = new StringList();
+    savedArenaNames.addAll(names);
+    savedArenaDecks = new ArrayList<>(decks);
+    engine = new GameEngine(names, decks);
+    startArenaMatch();
+  }
+
+  private void startArenaMatch() {
+    arenaMatch = true;
+    gameOverShown = false;
+    selectedAttackerIdx = -1;
+    isProcessingInput = false;
+    mulliganPending = false;
+    mulliganWaiting = false;
+    selectedMulliganIndices.clear();
+    rootLayout.show(rootContainer, "BATTLE");
+    refreshFromEngine();
+    startComTurnIfNeeded();
   }
 
   private void launchStory() {
@@ -3688,6 +4378,340 @@ public class ChronoClash extends JFrame {
     startClient();
   }
 
+  private void launchArenaOnlineHost() {
+    currentMode = Mode.ARENA_ONLINE_HOST;
+    savedP1Name = accountProfile.username;
+    savedP1Deck = openArenaDeckBuilderDialog(savedP1Name, null);
+    if (!isValidArenaDeck(savedP1Deck)) return;
+    closeNetwork();
+    arenaConnections.clear();
+    arenaLobbyStartRequested = false;
+    arenaLobbyCancelled = false;
+
+    arenaLobbyDialog = new JDialog(this, "Online Arena Lobby", true);
+    arenaLobbyDialog.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
+    arenaLobbyDialog.setSize(420, 190);
+    arenaLobbyDialog.setLocationRelativeTo(this);
+    arenaLobbyDialog.getContentPane().setBackground(BG_DARK);
+    arenaLobbyDialog.setLayout(new BorderLayout(8, 8));
+    arenaLobbyStatusLabel =
+        new JLabel("Starting host... Waiting for 2-3 players.", SwingConstants.CENTER);
+    arenaLobbyStatusLabel.setForeground(Color.WHITE);
+    arenaLobbyDialog.add(arenaLobbyStatusLabel, BorderLayout.CENTER);
+    JPanel controls = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 8));
+    controls.setOpaque(false);
+    arenaLobbyStartButton = new JButton("START ARENA (3 PLAYERS)");
+    arenaLobbyStartButton.setEnabled(false);
+    styleActionButton(arenaLobbyStartButton, new Color(39, 174, 96), 13);
+    arenaLobbyStartButton.addActionListener(
+        e -> {
+          arenaLobbyStartRequested = true;
+          arenaLobbyDialog.dispose();
+        });
+    JButton cancelButton = new JButton("CANCEL");
+    styleActionButton(cancelButton, new Color(100, 105, 115), 13);
+    cancelButton.addActionListener(
+        e -> {
+          arenaLobbyCancelled = true;
+          closeNetwork();
+          arenaLobbyDialog.dispose();
+        });
+    controls.add(arenaLobbyStartButton);
+    controls.add(cancelButton);
+    arenaLobbyDialog.add(controls, BorderLayout.SOUTH);
+    arenaLobbyDialog.addWindowListener(
+        new WindowAdapter() {
+          @Override
+          public void windowClosing(WindowEvent event) {
+            arenaLobbyCancelled = true;
+            closeNetwork();
+            arenaLobbyDialog.dispose();
+          }
+        });
+    new Thread(this::runArenaHostLobby, "chronoclash-arena-host").start();
+    arenaLobbyDialog.setVisible(true);
+    if (arenaLobbyCancelled) goToHomePage();
+  }
+
+  private void launchArenaOnlineJoin() {
+    currentMode = Mode.ARENA_ONLINE_CLIENT;
+    arenaMatch = false;
+    gameOverShown = false;
+    savedP2Name = accountProfile.username;
+    savedP2Deck = openArenaDeckBuilderDialog(savedP2Name, null);
+    if (!isValidArenaDeck(savedP2Deck)) return;
+    String ip =
+        JOptionPane.showInputDialog(
+            this, "Enter Arena Host IP (use 'localhost' on same PC):", "localhost");
+    if (ip == null) return;
+    String targetIp = ip.trim().isEmpty() ? "localhost" : ip.trim();
+    arenaClientConnectionExpected = true;
+    oppStatsPanel.removeAll();
+    oppBoardPanel.removeAll();
+    myBoardPanel.removeAll();
+    myHandPanel.removeAll();
+    myStatsPanel.removeAll();
+    endTurnBtn.setEnabled(false);
+    attackHeroBtn.setEnabled(false);
+    viewDecksBtn.setEnabled(false);
+    rootLayout.show(rootContainer, "BATTLE");
+    statusBanner.setText("Connecting to Arena Host...");
+    new Thread(() -> connectArenaClient(targetIp), "chronoclash-arena-client").start();
+  }
+
+  private void runArenaHostLobby() {
+    try (ServerSocket listener = new ServerSocket(5555)) {
+      serverSocket = listener;
+      listener.setSoTimeout(500);
+      SwingUtilities.invokeLater(
+          () ->
+              arenaLobbyStatusLabel.setText(
+                  "Hosting on port 5555. Waiting for 2-3 players to join."));
+      while (!arenaLobbyStartRequested && !arenaLobbyCancelled) {
+        if (arenaConnections.size() >= MAX_ARENA_PLAYERS - 1) {
+          Thread.sleep(100);
+          continue;
+        }
+        try {
+          Socket socket = listener.accept();
+          try {
+            acceptArenaPlayer(socket);
+          } catch (IOException e) {
+            socket.close();
+          }
+        } catch (SocketTimeoutException ignored) {
+        }
+      }
+      if (arenaLobbyCancelled || !arenaLobbyStartRequested) return;
+
+      StringList names = new StringList();
+      java.util.List<CardList> decks = new ArrayList<>();
+      names.add(savedP1Name);
+      decks.add(savedP1Deck);
+      synchronized (arenaConnections) {
+        for (ArenaConnection connection : arenaConnections) {
+          names.add(arenaPlayerNames.get(connection.playerIndex));
+          decks.add(arenaPlayerDecks.get(connection.playerIndex));
+        }
+      }
+      if (names.size() < MIN_ARENA_PLAYERS) {
+        throw new IOException("An Arena game requires at least 3 players.");
+      }
+      savedArenaNames = new StringList();
+      savedArenaNames.addAll(names);
+      savedArenaDecks = new ArrayList<>(decks);
+      engine = new GameEngine(names, decks);
+      try {
+        SwingUtilities.invokeAndWait(this::startArenaMatch);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new IOException("Interrupted while starting the Arena match.", e);
+      } catch (java.lang.reflect.InvocationTargetException e) {
+        throw new IOException("Could not start the Arena match.", e.getCause());
+      }
+      synchronized (arenaConnections) {
+        for (ArenaConnection connection : arenaConnections) {
+          connection.output.println("START:" + engine.serializeState(connection.playerIndex));
+        }
+      }
+      for (ArenaConnection connection : arenaConnections) {
+        new Thread(
+                () -> readArenaPlayerCommands(connection),
+                "chronoclash-arena-player-" + connection.playerIndex)
+            .start();
+      }
+      if (engine.activeIdx != 0) {
+        SwingUtilities.invokeLater(
+            () -> statusBanner.setText(engine.active().name + " is taking the first turn."));
+      }
+    } catch (IOException e) {
+      if (!arenaLobbyCancelled) {
+        SwingUtilities.invokeLater(
+            () -> {
+              if (arenaLobbyStatusLabel != null && arenaLobbyDialog.isDisplayable()) {
+                arenaLobbyStatusLabel.setText("Could not host Arena: " + e.getMessage());
+              } else {
+                JOptionPane.showMessageDialog(
+                    this,
+                    "Could not start the Arena match: " + e.getMessage(),
+                    "Arena Host",
+                    JOptionPane.ERROR_MESSAGE);
+                goToHomePage();
+              }
+            });
+      }
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
+  private final Map<Integer, String> arenaPlayerNames = new HashMap<>();
+  private final Map<Integer, CardList> arenaPlayerDecks = new HashMap<>();
+
+  private void acceptArenaPlayer(Socket socket) throws IOException {
+    socket.setSoTimeout(5000);
+    BufferedReader input = new BufferedReader(new InputStreamReader(socket.getInputStream()));
+    PrintWriter output = new PrintWriter(socket.getOutputStream(), true);
+    String hello;
+    try {
+      hello = input.readLine();
+    } catch (IOException e) {
+      socket.close();
+      return;
+    }
+    StringList parts = StringList.fromSplitLimit(hello, "#", 3);
+    if (parts.size() != 3 || !"JOIN".equals(parts.get(0))) {
+      output.println("ERROR:Invalid Arena join request.");
+      socket.close();
+      return;
+    }
+    CardList deck;
+    try {
+      deck = decodeList(parts.get(2));
+    } catch (RuntimeException e) {
+      output.println("ERROR:Invalid Arena deck.");
+      socket.close();
+      return;
+    }
+    if (!isValidArenaDeck(deck)) {
+      output.println("ERROR:Arena decks must contain 60 cards with at most 2 copies each.");
+      socket.close();
+      return;
+    }
+    socket.setSoTimeout(0);
+    int playerIndex = arenaConnections.size() + 1;
+    String name = parts.get(1).replaceAll("[\\p{Cntrl}#!]", "").trim();
+    if (name.isEmpty()) name = "Arena Player " + (playerIndex + 1);
+    ArenaConnection connection = new ArenaConnection(socket, input, output, playerIndex);
+    synchronized (arenaConnections) {
+      arenaConnections.add(connection);
+      arenaPlayerNames.put(playerIndex, name);
+      arenaPlayerDecks.put(playerIndex, deck);
+      output.println("JOINED:" + playerIndex);
+      for (ArenaConnection joined : arenaConnections) {
+        joined.output.println("WAITING:" + arenaConnections.size());
+      }
+    }
+    int joinedCount = arenaConnections.size() + 1;
+    SwingUtilities.invokeLater(
+        () -> {
+          arenaLobbyStatusLabel.setText(
+              joinedCount + " players joined. Start with 3 or 4 players when ready.");
+          arenaLobbyStartButton.setText("START ARENA (" + joinedCount + " PLAYERS)");
+          arenaLobbyStartButton.setEnabled(joinedCount >= MIN_ARENA_PLAYERS);
+        });
+  }
+
+  private void readArenaPlayerCommands(ArenaConnection connection) {
+    try {
+      String line;
+      while ((line = connection.input.readLine()) != null) {
+        if (!line.startsWith("CMD:")) continue;
+        synchronized (engine) {
+          engine.executeCommand(connection.playerIndex, line.substring(4));
+        }
+        SwingUtilities.invokeLater(this::refreshFromEngine);
+        broadcastArenaStates();
+      }
+    } catch (IOException ignored) {
+    }
+    try {
+      connection.socket.close();
+    } catch (IOException ignored) {
+    }
+    if (currentMode == Mode.ARENA_ONLINE_HOST && arenaMatch && engine != null) {
+      synchronized (engine) {
+        if (!engine.isGameOver()) {
+          Player player = engine.players.get(connection.playerIndex);
+          if (player.hp > 0) {
+            player.hp = 0;
+            engine.recordLog(player.name + " disconnected and was eliminated.");
+            if (engine.activeIdx == connection.playerIndex && !engine.isGameOver()) {
+              engine.activeIdx = engine.nextLivingPlayerIndex(connection.playerIndex);
+              engine.turnNumber++;
+              Player next = engine.active();
+              next.startTurn();
+              next.drawCard();
+              engine.recordLog(next.name + " takes the next turn.");
+            }
+          }
+        }
+      }
+      SwingUtilities.invokeLater(this::refreshFromEngine);
+      broadcastArenaStates();
+    }
+  }
+
+  private void broadcastArenaStates() {
+    if (engine == null) return;
+    java.util.List<ArenaConnection> connections;
+    synchronized (arenaConnections) {
+      connections = new ArrayList<>(arenaConnections);
+    }
+    for (ArenaConnection connection : connections) {
+      if (connection.socket.isClosed()) continue;
+      String stateData;
+      synchronized (engine) {
+        stateData = engine.serializeState(connection.playerIndex);
+      }
+      connection.output.println("STATE:" + stateData);
+    }
+  }
+
+  private void connectArenaClient(String targetIp) {
+    boolean finalStateReceived = false;
+    try {
+      clientSocket = new Socket();
+      clientSocket.connect(new InetSocketAddress(targetIp, 5555), 5000);
+      netOut = new PrintWriter(clientSocket.getOutputStream(), true);
+      netIn = new BufferedReader(new InputStreamReader(clientSocket.getInputStream()));
+      String safeName = savedP2Name.replaceAll("[\\p{Cntrl}#!]", "").trim();
+      if (!safeName.isEmpty()) savedP2Name = safeName;
+      netOut.println("JOIN#" + safeName + "#" + GameEngine.encodeList(savedP2Deck));
+      String line;
+      while ((line = netIn.readLine()) != null) {
+        if (line.startsWith("JOINED:")) {
+          String seat = line.substring(7);
+          SwingUtilities.invokeLater(
+              () -> statusBanner.setText("Joined Arena as Player " + (Integer.parseInt(seat) + 1)
+                  + ". Waiting for the host to start."));
+        } else if (line.startsWith("WAITING:")) {
+          String joined = line.substring(8);
+          SwingUtilities.invokeLater(
+              () -> statusBanner.setText("Arena lobby: " + (Integer.parseInt(joined) + 1) + " players joined."));
+        } else if (line.startsWith("START:") || line.startsWith("STATE:")) {
+          String stateData = line.substring(line.indexOf(':') + 1);
+          StringList stateParts = StringList.fromSplit(stateData, "#");
+          finalStateReceived =
+              stateParts.size() > 1 && Boolean.parseBoolean(stateParts.get(1));
+          SwingUtilities.invokeLater(() -> renderSerializedState(stateData, true));
+        } else if (line.startsWith("ERROR:")) {
+          throw new IOException(line.substring(6));
+        }
+      }
+      if (!finalStateReceived) {
+        SwingUtilities.invokeLater(
+            () -> {
+              if (arenaClientConnectionExpected && !gameOverShown) {
+                JOptionPane.showMessageDialog(
+                    this,
+                    "The Arena host disconnected.",
+                    "Arena Connection",
+                    JOptionPane.WARNING_MESSAGE);
+                goToHomePage();
+              }
+            });
+      }
+    } catch (IOException e) {
+      SwingUtilities.invokeLater(
+          () -> {
+            JOptionPane.showMessageDialog(
+                this, "Arena connection failed: " + e.getMessage(), "Arena Connection", JOptionPane.ERROR_MESSAGE);
+            goToHomePage();
+          });
+    }
+  }
+
   private void startOfflineMatch() {
     gameOverShown = false;
     selectedAttackerIdx = -1;
@@ -3769,6 +4793,10 @@ public class ChronoClash extends JFrame {
       javax.swing.Timer aiTimer = new javax.swing.Timer(650, e -> runComTurn());
       aiTimer.setRepeats(false);
       aiTimer.start();
+    } else if (currentMode == Mode.ARENA_COM && engine.activeIdx != 0) {
+      javax.swing.Timer aiTimer = new javax.swing.Timer(650, e -> runArenaComTurn());
+      aiTimer.setRepeats(false);
+      aiTimer.start();
     }
   }
 
@@ -3811,9 +4839,33 @@ public class ChronoClash extends JFrame {
 
   private CardList openDeckBuilderDialog(
       String playerName, CardList initialDeck, boolean saveToAccount) {
+    return openDeckBuilderDialog(
+        playerName, initialDeck, saveToAccount, DECK_SIZE, MAX_COPIES, false);
+  }
+
+  private CardList openArenaDeckBuilderDialog(String playerName, CardList initialDeck) {
+    return openDeckBuilderDialog(
+        playerName, initialDeck, false, ARENA_DECK_SIZE, ARENA_MAX_COPIES, true);
+  }
+
+  private CardList openDeckBuilderDialog(
+      String playerName,
+      CardList initialDeck,
+      boolean saveToAccount,
+      int requiredDeckSize,
+      int maxCopies,
+      boolean arenaDeck) {
     JDialog dialog =
         new JDialog(
-            this, "Deck Builder - " + playerName + " (Select 40 Cards, Max 4 per Card)", true);
+            this,
+            "Deck Builder - "
+                + playerName
+                + " (Select "
+                + requiredDeckSize
+                + " Cards, Max "
+                + maxCopies
+                + " per Card)",
+            true);
     dialog.setSize(1120, 720);
     dialog.setLocationRelativeTo(this);
     dialog.setLayout(new BorderLayout(10, 10));
@@ -3822,11 +4874,11 @@ public class ChronoClash extends JFrame {
     boolean initialDeckHadLockedCards = containsLockedCardSet(initialDeck);
     IntList counts = new IntList();
     counts.fillZeros(catalog.size());
-    if (initialDeck != null && initialDeck.size() == DECK_SIZE) {
+    if (initialDeck != null) {
       for (Card c : initialDeck) {
         if (!isCardSetUnlocked(c.set)) continue;
         for (int i = 0; i < catalog.size(); i++) {
-          if (catalog.get(i).name.equals(c.name) && counts.getInt(i) < MAX_COPIES) {
+          if (catalog.get(i).name.equals(c.name) && counts.getInt(i) < maxCopies) {
             counts.setInt(i, counts.getInt(i) + 1);
             break;
           }
@@ -3837,10 +4889,11 @@ public class ChronoClash extends JFrame {
     headerLbl.setFont(new Font("SansSerif", Font.BOLD, 16));
     headerLbl.setForeground(GOLD);
     headerLbl.setBorder(new EmptyBorder(10, 10, 5, 10));
-    JButton confirmBtn = new JButton("Confirm Deck (40/40)");
+    JButton confirmBtn = new JButton("Confirm Deck (0/" + requiredDeckSize + ")");
     styleActionButton(confirmBtn, new Color(39, 174, 96), 13);
     JButton saveFileBtn = new JButton("Save to File (.txt)");
     styleActionButton(saveFileBtn, new Color(41, 128, 185), 13);
+    saveFileBtn.setVisible(!arenaDeck);
     JButton saveAccountBtn = new JButton("Save to Account");
     styleActionButton(saveAccountBtn, new Color(39, 174, 96), 13);
     saveAccountBtn.setVisible(saveToAccount);
@@ -3863,14 +4916,15 @@ public class ChronoClash extends JFrame {
                   + "'s Deck: "
                   + total
                   + " / "
-                  + DECK_SIZE
+                  + requiredDeckSize
                   + " Cards (Max "
-                  + MAX_COPIES
+                  + maxCopies
                   + " copies per card)");
-          confirmBtn.setEnabled(total == DECK_SIZE);
-          saveFileBtn.setEnabled(total == DECK_SIZE);
-          saveAccountBtn.setEnabled(total == DECK_SIZE);
-          saveSlotButton.setEnabled(saveToAccount && total == DECK_SIZE);
+          confirmBtn.setText("Confirm Deck (" + total + "/" + requiredDeckSize + ")");
+          confirmBtn.setEnabled(total == requiredDeckSize);
+          saveFileBtn.setEnabled(!arenaDeck && total == requiredDeckSize);
+          saveAccountBtn.setEnabled(!arenaDeck && total == requiredDeckSize);
+          saveSlotButton.setEnabled(saveToAccount && total == requiredDeckSize);
           StringBuilder deckSummary = new StringBuilder();
           for (int index : sortedCardIndices) {
             int copies = counts.getInt(index);
@@ -3893,7 +4947,7 @@ public class ChronoClash extends JFrame {
               continue;
             }
             for (int i = 0; i < catalog.size(); i++) {
-              if (catalog.get(i).name.equals(card.name) && counts.getInt(i) < MAX_COPIES) {
+              if (catalog.get(i).name.equals(card.name) && counts.getInt(i) < maxCopies) {
                 counts.setInt(i, counts.getInt(i) + 1);
                 break;
               }
@@ -3901,7 +4955,7 @@ public class ChronoClash extends JFrame {
           }
           for (int i = 0; i < countLabels.size(); i++) {
             if (countLabels.get(i) != null) {
-              countLabels.get(i).setText(counts.getInt(i) + "/" + MAX_COPIES);
+              countLabels.get(i).setText(counts.getInt(i) + "/" + maxCopies);
             }
           }
           updateHeader.run();
@@ -3997,7 +5051,7 @@ public class ChronoClash extends JFrame {
             });
         JPanel controls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 5, 0));
         controls.setOpaque(false);
-        JLabel countLbl = new JLabel(counts.getInt(cardIdx) + "/" + MAX_COPIES);
+        JLabel countLbl = new JLabel(counts.getInt(cardIdx) + "/" + maxCopies);
         countLbl.setForeground(GOLD);
         countLbl.setFont(new Font("SansSerif", Font.BOLD, 13));
         countLabels.set(cardIdx, countLbl);
@@ -4012,7 +5066,7 @@ public class ChronoClash extends JFrame {
               int cur = counts.getInt(cardIdx);
               if (cur > 0) {
                 counts.setInt(cardIdx, cur - 1);
-                countLbl.setText((cur - 1) + "/" + MAX_COPIES);
+                countLbl.setText((cur - 1) + "/" + maxCopies);
                 updateHeader.run();
               }
             });
@@ -4020,9 +5074,9 @@ public class ChronoClash extends JFrame {
             e -> {
               int total = counts.sum();
               int cur = counts.getInt(cardIdx);
-              if (cur < MAX_COPIES && total < DECK_SIZE) {
+              if (cur < maxCopies && total < requiredDeckSize) {
                 counts.setInt(cardIdx, cur + 1);
-                countLbl.setText((cur + 1) + "/" + MAX_COPIES);
+                countLbl.setText((cur + 1) + "/" + maxCopies);
                 updateHeader.run();
               }
             });
@@ -4101,7 +5155,7 @@ public class ChronoClash extends JFrame {
     JButton loadSlotButton = new JButton("Load Slot");
     styleActionButton(saveSlotButton, new Color(39, 174, 96), 12);
     styleActionButton(loadSlotButton, new Color(41, 128, 185), 12);
-    saveSlotButton.setEnabled(saveToAccount && counts.sum() == DECK_SIZE);
+    saveSlotButton.setEnabled(saveToAccount && counts.sum() == requiredDeckSize);
     loadSlotButton.setEnabled(saveToAccount);
     deckSlotSelector.setEnabled(saveToAccount);
     Runnable refreshSlotNames =
@@ -4189,7 +5243,7 @@ public class ChronoClash extends JFrame {
         e -> {
           counts.fillZeros(catalog.size());
           for (int i = 0; i < countLabels.size(); i++) {
-            if (countLabels.get(i) != null) countLabels.get(i).setText("0/" + MAX_COPIES);
+            if (countLabels.get(i) != null) countLabels.get(i).setText("0/" + maxCopies);
           }
           updateHeader.run();
         });
@@ -4198,9 +5252,14 @@ public class ChronoClash extends JFrame {
     randomDeckButton.setToolTipText(
         "Builds a varied deck with a balanced mana curve, creatures, spells, and keywords.");
     randomDeckButton.addActionListener(
-        e -> loadDeckIntoBuilder.accept(buildUnlockedBalancedRandomDeck(new Random())));
+        e ->
+            loadDeckIntoBuilder.accept(
+                arenaDeck
+                    ? buildUnlockedArenaDeck(new Random())
+                    : buildUnlockedBalancedRandomDeck(new Random())));
     JButton loadBtn = new JButton("Load Saved (.txt)");
     styleActionButton(loadBtn, new Color(41, 128, 185), 13);
+    loadBtn.setVisible(!arenaDeck);
     loadBtn.addActionListener(
         e -> {
           CardList loaded = loadDeckFromFile();
@@ -4253,7 +5312,12 @@ public class ChronoClash extends JFrame {
           JOptionPane.INFORMATION_MESSAGE);
     }
     dialog.setVisible(true);
-    if (resultDeck.size() == DECK_SIZE) return resultDeck;
+    if (resultDeck.size() == requiredDeckSize) return resultDeck;
+    if (arenaDeck) {
+      return initialDeck != null && isValidArenaDeck(initialDeck)
+          ? initialDeck
+          : buildUnlockedArenaDeck(new Random());
+    }
     return currentOrStarterDeck(initialDeck);
   }
 
@@ -4263,20 +5327,30 @@ public class ChronoClash extends JFrame {
     isProcessingInput = true;
     selectedAttackerIdx = -1;
     try {
-      if (currentMode == Mode.ONLINE_CLIENT) {
+      if (currentMode == Mode.ONLINE_CLIENT || currentMode == Mode.ARENA_ONLINE_CLIENT) {
         if (netOut != null) netOut.println("CMD:" + cmd);
         return;
       }
       int actingPlayer = (currentMode == Mode.LOCAL_2P) ? engine.activeIdx : 0;
-      boolean ok = engine.executeCommand(actingPlayer, cmd);
+      boolean ok;
+      synchronized (engine) {
+        ok = engine.executeCommand(actingPlayer, cmd);
+      }
       refreshFromEngine();
       if (currentMode == Mode.ONLINE_HOST && netOut != null) {
         netOut.println("STATE:" + engine.serializeState(1));
+      } else if (currentMode == Mode.ARENA_ONLINE_HOST) {
+        broadcastArenaStates();
       }
       if (ok && !engine.isGameOver()) {
         if ((currentMode == Mode.VS_COM || currentMode == Mode.STORY) && engine.activeIdx == 1) {
           endTurnBtn.setEnabled(false);
           javax.swing.Timer aiTimer = new javax.swing.Timer(650, e -> runComTurn());
+          aiTimer.setRepeats(false);
+          aiTimer.start();
+        } else if (currentMode == Mode.ARENA_COM && engine.activeIdx != 0) {
+          endTurnBtn.setEnabled(false);
+          javax.swing.Timer aiTimer = new javax.swing.Timer(650, e -> runArenaComTurn());
           aiTimer.setRepeats(false);
           aiTimer.start();
         } else if (currentMode == Mode.LOCAL_2P && cmd.equals("end")) {
@@ -4471,6 +5545,149 @@ public class ChronoClash extends JFrame {
     refreshFromEngine();
   }
 
+  private void runArenaComTurn() {
+    if (engine == null || engine.isGameOver() || currentMode != Mode.ARENA_COM) return;
+    Player com = engine.active();
+    int playerIndex = engine.activeIdx;
+    Random random = new Random();
+    boolean played;
+    do {
+      played = false;
+      int chosenIndex = -1;
+      int chosenScore = Integer.MIN_VALUE;
+      String chosenCommand = null;
+      for (int i = 0; i < com.hand.size(); i++) {
+        Card card = com.hand.get(i);
+        if (card.cost > com.totalMana()
+            || (card.type == CardType.CREATURE && com.board.size() >= MAX_BOARD)) continue;
+        String command = arenaCpuPlayCommand(playerIndex, i, card, com);
+        if (command == null) continue;
+        int score = card.cost * 10 + card.attack + card.health;
+        if (card.spellEffect == SpellEffect.AREA_DAMAGE) score += 12;
+        if (card.type == CardType.UPGRADE) score += 8;
+        if (score > chosenScore) {
+          chosenIndex = i;
+          chosenScore = score;
+          chosenCommand = command;
+        }
+      }
+      if (chosenIndex >= 0) {
+        played = engine.executeCommand(playerIndex, chosenCommand);
+      }
+    } while (played && !engine.isGameOver());
+
+    for (int i = com.board.size() - 1; i >= 0 && !engine.isGameOver(); i--) {
+      Card attacker = com.board.get(i);
+      if (!attacker.canAttack) continue;
+      int bestOpponent = -1;
+      int bestTarget = -2;
+      int bestScore = Integer.MIN_VALUE;
+      for (int opponentIndex = 0; opponentIndex < engine.players.size(); opponentIndex++) {
+        Player opponent = engine.players.get(opponentIndex);
+        if (opponent == com || opponent.hp <= 0) continue;
+        boolean mustHitTaunt =
+            opponent.hasTaunt() && !attacker.hasAbility(Ability.OVERWHELM);
+        boolean rushRestricted =
+            attacker.summonedThisTurn && attacker.hasAbility(Ability.RUSH);
+        if (!mustHitTaunt && !rushRestricted) {
+          int faceScore =
+              opponent.hp <= attacker.attack
+                  ? 1000
+                  : opponent.board.isEmpty() ? 20 : 0;
+          if (faceScore > bestScore) {
+            bestOpponent = opponentIndex;
+            bestTarget = -1;
+            bestScore = faceScore;
+          }
+        }
+        for (int j = 0; j < opponent.board.size(); j++) {
+          Card target = opponent.board.get(j);
+          if (mustHitTaunt && !target.hasAbility(Ability.TAUNT)) continue;
+          boolean killsTarget =
+              target.health <= attacker.attack
+                  || (attacker.hasAbility(Ability.POISON) && attacker.attack > 0);
+          boolean survives =
+              attacker.health > target.attack
+                  && !(target.hasAbility(Ability.POISON) && target.attack > 0);
+          int score = killsTarget ? 100 + target.cost * 4 + target.attack : 1;
+          if (killsTarget && survives) score += 100;
+          if (mustHitTaunt) score += 40;
+          if (score > bestScore) {
+            bestOpponent = opponentIndex;
+            bestTarget = j;
+            bestScore = score;
+          }
+        }
+      }
+      if (bestOpponent >= 0 && bestScore > 0) {
+        engine.executeCommand(
+            playerIndex, "attack " + i + " " + bestOpponent + " " + bestTarget);
+      }
+    }
+    if (!engine.isGameOver()) engine.executeCommand(playerIndex, "end");
+    refreshFromEngine();
+    startComTurnIfNeeded();
+  }
+
+  private String arenaCpuPlayCommand(int playerIndex, int handIndex, Card card, Player caster) {
+    if (card.type == CardType.CREATURE
+        || card.spellEffect == SpellEffect.AREA_DAMAGE
+        || card.spellEffect == SpellEffect.HEAL) {
+      return "play " + handIndex;
+    }
+    if (card.spellEffect == SpellEffect.DIRECT_DAMAGE) {
+      int target = -1;
+      int lowestHealth = Integer.MAX_VALUE;
+      for (int i = 0; i < engine.players.size(); i++) {
+        Player opponent = engine.players.get(i);
+        if (opponent != caster && opponent.hp > 0 && opponent.hp < lowestHealth) {
+          target = i;
+          lowestHealth = opponent.hp;
+        }
+      }
+      return target < 0 ? null : "play " + handIndex + " " + target;
+    }
+    if (card.spellEffect == SpellEffect.CREATURE_DAMAGE) {
+      int targetPlayer = -1;
+      int targetCreature = -1;
+      int lowestHealth = Integer.MAX_VALUE;
+      for (int i = 0; i < engine.players.size(); i++) {
+        Player opponent = engine.players.get(i);
+        if (opponent == caster || opponent.hp <= 0) continue;
+        for (int j = 0; j < opponent.board.size(); j++) {
+          Card creature = opponent.board.get(j);
+          if (creature.health < lowestHealth) {
+            targetPlayer = i;
+            targetCreature = j;
+            lowestHealth = creature.health;
+          }
+        }
+      }
+      return targetPlayer < 0
+          ? null
+          : "play " + handIndex + " " + targetPlayer + " " + targetCreature;
+    }
+    if (card.spellEffect == SpellEffect.CREATURE_HEAL) {
+      for (int i = 0; i < caster.board.size(); i++) {
+        if (caster.board.get(i).health < caster.board.get(i).maxHealth) {
+          return "play " + handIndex + " " + i;
+        }
+      }
+      return null;
+    }
+    if (card.spellEffect == SpellEffect.CREATURE_UPGRADE) {
+      if (caster.board.isEmpty()) return null;
+      int bestTarget = 0;
+      for (int i = 1; i < caster.board.size(); i++) {
+        Card current = caster.board.get(i);
+        Card best = caster.board.get(bestTarget);
+        if (current.attack + current.maxHealth > best.attack + best.maxHealth) bestTarget = i;
+      }
+      return "play " + handIndex + " " + bestTarget;
+    }
+    return null;
+  }
+
   private boolean comHasValidSpellTarget(Card card, Player caster, Player opponent) {
     if (card.spellEffect == SpellEffect.CREATURE_DAMAGE) return !opponent.board.isEmpty();
     if (card.spellEffect == SpellEffect.CREATURE_UPGRADE) return !caster.board.isEmpty();
@@ -4663,11 +5880,20 @@ public class ChronoClash extends JFrame {
         (currentMode == Mode.LOCAL_2P)
             ? (mulliganPending ? mulliganPlayerIdx : engine.activeIdx)
             : 0;
-    renderSerializedState(engine.serializeState(viewerIdx), true);
+    String stateData;
+    synchronized (engine) {
+      stateData = engine.serializeState(viewerIdx);
+    }
+    renderSerializedState(stateData, true);
   }
 
   private void renderSerializedState(String data, boolean playFx) {
     StringList parts = StringList.fromSplit(data, "#");
+    if (parts.size() > 16 && "ARENA".equals(parts.get(16))) {
+      renderArenaSerializedState(parts, playFx);
+      return;
+    }
+    arenaMatch = false;
     boolean isMyTurn = Boolean.parseBoolean(parts.get(0));
     boolean isOver = Boolean.parseBoolean(parts.get(1));
     String winner = parts.get(2);
@@ -4796,7 +6022,7 @@ public class ChronoClash extends JFrame {
         note = "Blocked by an enemy TAUNT creature!";
       }
       JPanel cardUI =
-          createCardComponent(
+          createBoardCardComponent(
               c,
               true,
               false,
@@ -4830,7 +6056,7 @@ public class ChronoClash extends JFrame {
                   : "Left-click to select this attacker.")
               : "Cannot attack until your next turn.";
       JPanel cardUI =
-          createCardComponent(
+          createBoardCardComponent(
               c,
               true,
               canAct,
@@ -4946,6 +6172,384 @@ public class ChronoClash extends JFrame {
       SoundFX.playWin();
       SwingUtilities.invokeLater(() -> handleGameOver(winner));
     }
+  }
+
+  private void renderArenaSerializedState(StringList parts, boolean playFx) {
+    arenaMatch = true;
+    boolean isMyTurn = Boolean.parseBoolean(parts.get(0));
+    boolean isOver = Boolean.parseBoolean(parts.get(1));
+    String winner =
+        new String(Base64.getUrlDecoder().decode(parts.get(2)), StandardCharsets.UTF_8);
+    String log = parts.get(3);
+    if (playFx) triggerVisualFX(parts.get(4));
+    if (!isOver) gameOverShown = false;
+
+    ArenaPlayerView me = ArenaPlayerView.deserialize(parts.get(5));
+    CardList myHand = decodeList(parts.get(7));
+    CardList myBoard = decodeList(parts.get(8));
+    visibleArenaMyBoard = myBoard;
+    StringList opponentInfo = StringList.fromSplit(parts.get(9), "!");
+    StringList opponentBoardData = StringList.fromSplit(parts.get(10), "!");
+    StringList opponentDiscardData = StringList.fromSplit(parts.get(13), "!");
+    StringList opponentDeckData = StringList.fromSplit(parts.get(15), "!");
+    arenaOpponents = new ArrayList<>();
+    for (int i = 0; i < opponentInfo.size(); i++) {
+      ArenaPlayerView opponent = ArenaPlayerView.deserialize(opponentInfo.get(i));
+      if (i < opponentBoardData.size()) opponent.board = decodeList(opponentBoardData.get(i));
+      if (i < opponentDiscardData.size()) opponent.discard = decodeList(opponentDiscardData.get(i));
+      if (i < opponentDeckData.size()) opponent.fullDeck = decodeList(opponentDeckData.get(i));
+      arenaOpponents.add(opponent);
+    }
+
+    String historyRaw = parts.get(11);
+    CardList myDiscard = decodeListAt(parts, 12);
+    visibleMyFullDeck = decodeListAt(parts, 14);
+    visibleOppFullDeck =
+        arenaOpponents.isEmpty() ? new CardList() : arenaOpponents.get(0).fullDeck;
+    visibleMyDeckOwner = me.name;
+    visibleOppDeckOwner =
+        arenaOpponents.isEmpty() ? "OPPONENT" : arenaOpponents.get(0).name;
+    viewDecksBtn.setEnabled(
+        !mulliganPending
+            && !mulliganWaiting
+            && !visibleMyFullDeck.isEmpty()
+            && !visibleOppFullDeck.isEmpty());
+
+    if (!isMyTurn
+        || isOver
+        || selectedAttackerIdx < 0
+        || selectedAttackerIdx >= myBoard.size()
+        || !myBoard.get(selectedAttackerIdx).canAttack) {
+      selectedAttackerIdx = -1;
+    }
+    int activeIndex = Integer.parseInt(parts.get(18));
+    String activeName = me.playerIndex == activeIndex ? me.name : "";
+    for (ArenaPlayerView opponent : arenaOpponents) {
+      if (opponent.playerIndex == activeIndex) activeName = opponent.name;
+    }
+    statusBanner.setText(
+        log
+            + (isOver
+                ? "  (WINNER: " + winner + ")"
+                : isMyTurn ? "  (YOUR TURN)" : "  (" + activeName + "'S TURN)"));
+    endTurnBtn.setEnabled(!isOver && isMyTurn && !mulliganPending && !mulliganWaiting);
+    ((CardLayout) actionControlsPanel.getLayout())
+        .show(actionControlsPanel, mulliganPending ? "MULLIGAN" : "ACTIONS");
+
+    if (!historyRaw.equals("NONE")) {
+      StringList entries = StringList.fromSplit(historyRaw, "~");
+      StringBuilder logText = new StringBuilder();
+      for (String entry : entries) logText.append("> ").append(entry).append("\n\n");
+      battleLogArea.setText(logText.toString());
+      battleLogArea.setCaretPosition(battleLogArea.getDocument().getLength());
+    }
+
+    oppStatsPanel.removeAll();
+    for (ArenaPlayerView opponent : arenaOpponents) {
+      String stateText = opponent.alive ? "" : " ELIMINATED";
+      oppStatsPanel.add(
+          makeStatBadge(opponent.name + stateText, opponent.alive ? Color.WHITE : Color.GRAY));
+      oppStatsPanel.add(
+          makeStatBadge(
+              "HP: " + opponent.hp + "/" + opponent.maxHp,
+              opponent.alive ? new Color(231, 76, 60) : Color.GRAY));
+      if (opponent.alive) {
+        String mana =
+            opponent.tempMana > 0
+                ? "Mana: " + opponent.mana + "/" + opponent.maxMana + " (+" + opponent.tempMana + ")"
+                : "Mana: " + opponent.mana + "/" + opponent.maxMana;
+        oppStatsPanel.add(makeStatBadge(mana, new Color(52, 152, 219)));
+      }
+    }
+
+    myStatsPanel.removeAll();
+    String myMana =
+        me.tempMana > 0
+            ? "Mana: " + me.mana + "/" + me.maxMana + " (+" + me.tempMana + " Temp)"
+            : "Mana: " + me.mana + "/" + me.maxMana;
+    myStatsPanel.add(makeStatBadge("YOU: " + me.name, GOLD));
+    myStatsPanel.add(
+        makeStatBadge("HP: " + me.hp + "/" + me.maxHp, new Color(46, 204, 113)));
+    myStatsPanel.add(
+        makeStatBadge(myMana, me.tempMana > 0 ? new Color(130, 224, 170) : new Color(52, 152, 219)));
+    myStatsPanel.add(makeStatBadge("Deck: " + me.deckSize, Color.LIGHT_GRAY));
+    myStatsPanel.add(makeDiscardPileButton("YOUR", myDiscard));
+
+    oppBoardPanel.removeAll();
+    oppBoardPanel.setLayout(new BoxLayout(oppBoardPanel, BoxLayout.Y_AXIS));
+    for (ArenaPlayerView opponent : arenaOpponents) {
+      JPanel opponentArea = new JPanel(new BorderLayout(3, 3));
+      opponentArea.setBackground(BOARD_BG);
+      opponentArea.setBorder(
+          BorderFactory.createTitledBorder(
+              BorderFactory.createLineBorder(
+                  opponent.alive ? new Color(150, 50, 50) : Color.GRAY),
+              opponent.name
+                  + (opponent.alive
+                      ? "  |  " + opponent.hp + "/" + opponent.maxHp + " HP"
+                      : "  |  ELIMINATED"),
+              TitledBorder.LEFT,
+              TitledBorder.TOP,
+              new Font("SansSerif", Font.BOLD, 10),
+              Color.LIGHT_GRAY));
+      JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 7, 3));
+      row.setBackground(BOARD_BG);
+      boolean opponentHasTaunt = opponent.alive && opponent.board.stream()
+          .anyMatch(card -> card.hasAbility(Ability.TAUNT));
+      for (int i = 0; i < opponent.board.size(); i++) {
+        final int creatureIndex = i;
+        Card creature = opponent.board.get(i);
+        boolean selectedCanOverwhelm =
+            selectedAttackerIdx >= 0
+                && selectedAttackerIdx < myBoard.size()
+                && myBoard.get(selectedAttackerIdx).hasAbility(Ability.OVERWHELM);
+        boolean validTarget =
+            isMyTurn
+                && !isOver
+                && opponent.alive
+                && selectedAttackerIdx >= 0
+                && (!opponentHasTaunt
+                    || creature.hasAbility(Ability.TAUNT)
+                    || selectedCanOverwhelm);
+        row.add(
+            createBoardCardComponent(
+                creature,
+                true,
+                false,
+                validTarget,
+                false,
+                "",
+                () -> {
+                  if (selectedAttackerIdx >= 0) {
+                    int attackerIndex = selectedAttackerIdx;
+                    selectedAttackerIdx = -1;
+                    sendAction(
+                        "attack "
+                            + attackerIndex
+                            + " "
+                            + opponent.playerIndex
+                            + " "
+                            + creatureIndex);
+                  }
+                },
+                null));
+      }
+      if (opponent.board.isEmpty()) {
+        JLabel emptyBoard = new JLabel("No creatures");
+        emptyBoard.setForeground(Color.GRAY);
+        row.add(emptyBoard);
+      }
+      opponentArea.add(row, BorderLayout.CENTER);
+      oppBoardPanel.add(opponentArea);
+    }
+
+    myBoardPanel.removeAll();
+    for (int i = 0; i < myBoard.size(); i++) {
+      final int creatureIndex = i;
+      Card creature = myBoard.get(i);
+      boolean selected = selectedAttackerIdx == i;
+      boolean canAttack =
+          isMyTurn && !isOver && !mulliganPending && !mulliganWaiting && creature.canAttack;
+      myBoardPanel.add(
+          createBoardCardComponent(
+              creature,
+              true,
+              canAttack,
+              false,
+              selected,
+              canAttack
+                  ? selected
+                      ? "Choose an opponent's creature or player to attack."
+                      : "Select this creature to attack."
+                  : "Cannot attack until your next turn.",
+              () -> {
+                if (!isProcessingInput && isMyTurn && creature.canAttack) {
+                  selectedAttackerIdx = selectedAttackerIdx == creatureIndex ? -1 : creatureIndex;
+                  renderSerializedState(String.join("#", parts), false);
+                }
+              },
+              null));
+    }
+
+    myHandPanel.removeAll();
+    myHandPanel.setBorder(
+        BorderFactory.createTitledBorder(
+            BorderFactory.createLineBorder(GOLD),
+            "ARENA HAND  |  Left-Click: Play  |  Right-Click: Discard",
+            TitledBorder.LEFT,
+            TitledBorder.TOP,
+            new Font("SansSerif", Font.BOLD, 11),
+            GOLD));
+    boolean boardFull = myBoard.size() >= MAX_BOARD;
+    for (int i = 0; i < myHand.size(); i++) {
+      final int handIndex = i;
+      Card card = myHand.get(i);
+      boolean hasMana = card.cost <= me.mana + me.tempMana;
+      boolean playable = isMyTurn && !isOver && hasMana && (card.type != CardType.CREATURE || !boardFull);
+      boolean canDiscard = isMyTurn && !isOver;
+      myHandPanel.add(
+          createCardComponent(
+              card,
+              false,
+              playable,
+              false,
+              false,
+              playable
+                  ? "Left-click to play. Right-click to discard for +1 Temp Mana."
+                  : "Wait for your turn or enough Mana.",
+              playable
+                  ? () -> {
+                    if (card.spellEffect == SpellEffect.DIRECT_DAMAGE) {
+                      int target = promptArenaOpponent();
+                      if (target >= 0) sendAction("play " + handIndex + " " + target);
+                    } else if (card.spellEffect == SpellEffect.CREATURE_DAMAGE) {
+                      int[] target = promptArenaCreatureTarget(card);
+                      if (target != null) {
+                        sendAction(
+                            "play "
+                                + handIndex
+                                + " "
+                                + target[0]
+                                + " "
+                                + target[1]);
+                      }
+                    } else if (card.spellEffect == SpellEffect.CREATURE_HEAL
+                        || card.spellEffect == SpellEffect.CREATURE_UPGRADE) {
+                      int target = promptCreatureSpellTarget(card, myBoard, new CardList());
+                      if (target >= 0) sendAction("play " + handIndex + " " + target);
+                    } else {
+                      sendAction("play " + handIndex);
+                    }
+                  }
+                  : null,
+              canDiscard ? () -> sendAction("discard " + handIndex) : null));
+    }
+
+    boolean canHitPlayer = false;
+    if (isMyTurn && !isOver && selectedAttackerIdx >= 0 && selectedAttackerIdx < myBoard.size()) {
+      Card attacker = myBoard.get(selectedAttackerIdx);
+      if (!attacker.summonedThisTurn || !attacker.hasAbility(Ability.RUSH)) {
+        for (ArenaPlayerView opponent : arenaOpponents) {
+          if (opponent.alive
+              && (!opponent.board.stream().anyMatch(card -> card.hasAbility(Ability.TAUNT))
+                  || attacker.hasAbility(Ability.OVERWHELM))) {
+            canHitPlayer = true;
+            break;
+          }
+        }
+      }
+    }
+    attackHeroBtn.setEnabled(isMyTurn && !isOver && canHitPlayer);
+    viewDecksBtn.setEnabled(
+        !visibleMyFullDeck.isEmpty() && !visibleOppFullDeck.isEmpty() && !mulliganPending);
+    oppStatsPanel.revalidate();
+    oppStatsPanel.repaint();
+    oppBoardPanel.revalidate();
+    oppBoardPanel.repaint();
+    myBoardPanel.revalidate();
+    myBoardPanel.repaint();
+    myHandPanel.revalidate();
+    myHandPanel.repaint();
+    myStatsPanel.revalidate();
+    myStatsPanel.repaint();
+    revalidate();
+    repaint();
+    if (isOver && !gameOverShown) {
+      gameOverShown = true;
+      SoundFX.playWin();
+      SwingUtilities.invokeLater(() -> handleGameOver(winner));
+    }
+  }
+
+  private int promptArenaOpponent() {
+    StringList options = new StringList();
+    IntList playerIndices = new IntList();
+    for (ArenaPlayerView opponent : arenaOpponents) {
+      if (!opponent.alive) continue;
+      options.add(opponent.name + " (" + opponent.hp + "/" + opponent.maxHp + " HP)");
+      playerIndices.add(opponent.playerIndex);
+    }
+    if (options.isEmpty()) return -1;
+    Object selected =
+        JOptionPane.showInputDialog(
+            this,
+            "Choose a living opponent:",
+            "Choose Target",
+            JOptionPane.QUESTION_MESSAGE,
+            null,
+            options.toObjArray(),
+            options.get(0));
+    return selected == null ? -1 : playerIndices.getInt(options.indexOf(selected.toString()));
+  }
+
+  private int promptArenaAttackOpponent(int attackerIndex) {
+    if (attackerIndex < 0 || attackerIndex >= visibleArenaMyBoard.size()) {
+      return -1;
+    }
+    Card attacker = visibleArenaMyBoard.get(attackerIndex);
+    StringList options = new StringList();
+    IntList playerIndices = new IntList();
+    for (ArenaPlayerView opponent : arenaOpponents) {
+      if (!opponent.alive
+          || (opponent.board.stream().anyMatch(card -> card.hasAbility(Ability.TAUNT))
+              && !attacker.hasAbility(Ability.OVERWHELM))) {
+        continue;
+      }
+      options.add(opponent.name + " (" + opponent.hp + "/" + opponent.maxHp + " HP)");
+      playerIndices.add(opponent.playerIndex);
+    }
+    if (options.isEmpty()) return -1;
+    Object selected =
+        JOptionPane.showInputDialog(
+            this,
+            "Choose a living opponent:",
+            "Choose Target",
+            JOptionPane.QUESTION_MESSAGE,
+            null,
+            options.toObjArray(),
+            options.get(0));
+    return selected == null ? -1 : playerIndices.getInt(options.indexOf(selected.toString()));
+  }
+
+  private int[] promptArenaCreatureTarget(Card spell) {
+    StringList options = new StringList();
+    java.util.List<int[]> targets = new ArrayList<>();
+    for (ArenaPlayerView opponent : arenaOpponents) {
+      if (!opponent.alive) continue;
+      for (int i = 0; i < opponent.board.size(); i++) {
+        Card creature = opponent.board.get(i);
+        options.add(
+            opponent.name
+                + " - "
+                + creature.name
+                + " ("
+                + creature.attack
+                + " ATK, "
+                + creature.health
+                + "/"
+                + creature.maxHealth
+                + " HP)");
+        targets.add(new int[] {opponent.playerIndex, i});
+      }
+    }
+    if (options.isEmpty()) {
+      JOptionPane.showMessageDialog(
+          this,
+          "There are no living opponents' creatures to target.",
+          spell.name,
+          JOptionPane.INFORMATION_MESSAGE);
+      return null;
+    }
+    Object selected =
+        JOptionPane.showInputDialog(
+            this,
+            "Choose an opponent's creature:",
+            spell.name,
+            JOptionPane.QUESTION_MESSAGE,
+            null,
+            options.toObjArray(),
+            options.get(0));
+    return selected == null ? null : targets.get(options.indexOf(selected.toString()));
   }
 
   private int promptCreatureSpellTarget(Card spell, CardList myBoard, CardList oppBoard) {
@@ -5188,7 +6792,10 @@ public class ChronoClash extends JFrame {
 
   private void handleGameOver(String winner) {
     if (!winner.equals("Draw!")) {
-      String accountPlayerName = currentMode == Mode.ONLINE_CLIENT ? savedP2Name : savedP1Name;
+      String accountPlayerName =
+          currentMode == Mode.ONLINE_CLIENT || currentMode == Mode.ARENA_ONLINE_CLIENT
+              ? savedP2Name
+              : savedP1Name;
       boolean resultRecorded = true;
       try {
         accountClient.recordResult(winner.equals(accountPlayerName));
@@ -5296,7 +6903,11 @@ public class ChronoClash extends JFrame {
       return;
     }
     StringList endOpts = new StringList();
-    Collections.addAll(endOpts, "Rematch", "Return to Home Page", "Exit");
+    boolean canRematch =
+        currentMode != Mode.ARENA_ONLINE_HOST && currentMode != Mode.ARENA_ONLINE_CLIENT;
+    if (canRematch) endOpts.add("Rematch");
+    endOpts.add("Return to Home Page");
+    endOpts.add("Exit");
     int choice =
         JOptionPane.showOptionDialog(
             this,
@@ -5316,10 +6927,13 @@ public class ChronoClash extends JFrame {
         engine = new GameEngine(savedP1Name, savedP1Deck, savedP2Name, savedP2Deck);
         refreshFromEngine();
         if (netOut != null) netOut.println("STATE:" + engine.serializeState(1));
+      } else if (currentMode == Mode.ARENA_COM) {
+        engine = new GameEngine(savedArenaNames, savedArenaDecks);
+        startArenaMatch();
       } else {
         startOfflineMatch();
       }
-    } else if (choice == 1) {
+    } else if (choice == (canRematch ? 1 : 0)) {
       goToHomePage();
     } else {
       System.exit(0);
@@ -5392,6 +7006,42 @@ public class ChronoClash extends JFrame {
         attachCardInteraction(child, tooltipHtml, onLeftClick, onRightClick);
       }
     }
+  }
+
+  private JPanel createBoardCardComponent(
+      Card c,
+      boolean rotateWhenUnready,
+      boolean highlightGreen,
+      boolean highlightRed,
+      boolean selected,
+      String extraNote,
+      Runnable onLeftClick,
+      Runnable onRightClick) {
+    JPanel stack = new JPanel();
+    stack.setOpaque(false);
+    stack.setLayout(new BoxLayout(stack, BoxLayout.Y_AXIS));
+    stack.add(
+        createCardComponent(
+            c,
+            rotateWhenUnready,
+            highlightGreen,
+            highlightRed,
+            selected,
+            extraNote,
+            onLeftClick,
+            onRightClick));
+    for (String upgradeName : c.attachedUpgrades) {
+      JLabel upgradeBadge = new JLabel("+ " + upgradeName, SwingConstants.CENTER);
+      upgradeBadge.setOpaque(true);
+      upgradeBadge.setBackground(CARD_UPGRADE);
+      upgradeBadge.setForeground(new Color(210, 255, 225));
+      upgradeBadge.setFont(new Font("SansSerif", Font.BOLD, 9));
+      upgradeBadge.setBorder(new EmptyBorder(2, 4, 2, 4));
+      upgradeBadge.setToolTipText(upgradeName);
+      upgradeBadge.setAlignmentX(Component.CENTER_ALIGNMENT);
+      stack.add(upgradeBadge);
+    }
+    return stack;
   }
 
   private JPanel createCardComponent(
